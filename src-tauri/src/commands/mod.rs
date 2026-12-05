@@ -23,14 +23,14 @@ pub use connector::{
 };
 #[allow(dead_code, unused_imports)]
 pub use run::{
-    pin_agent_data, run_agent_graph, simulate_agent_graph, unpin_agent_data, get_pinned_data, get_run_status,
+    pin_agent_data, simulate_agent_graph, unpin_agent_data, get_pinned_data,
     create_skill, list_skills,
     create_knowledge_source, list_knowledge_sources,
     create_trigger, list_triggers,
     create_subagent, list_subagents,
     list_abilities, toggle_ability,
     create_channel, list_channels,
-    PinDataInput, PinnedDataDto, RunAgentGraphInput, RunStatusDto, UnpinDataInput,
+    PinDataInput, PinnedDataDto, UnpinDataInput,
     SubagentDto, AbilityDto, ChannelDto,
     CreateSubagentInput, ListSubagentsInput,
     ListAbilitiesInput,

@@ -1,22 +1,13 @@
-//! Run and pin management commands for Opifex v2.0.0.
-//! Phase 3-6: Execution engine integration with Tauri.
+//! Run, pin and agent-surface commands for Opifex v2.0.0.
 //!
 //! These commands allow the frontend to:
-//! - Run agent graphs (execute nodes)
-//! - Pin/unpin node outputs for iterative development
-//! - Query run status and pinned data
+//! - Simulate the in-memory canvas graph: the only run path while graphs are
+//!   session-only and every block runtime returns a placeholder
+//! - Pin and unpin node outputs for iterative development
 //! - Manage skills, knowledge sources, triggers
 //! - Manage subagents, abilities, channels
-//! - Manage instruction changes, evaluations, reflections
-//! - Manage artifacts, messaging modes, setup steps
-//! - Apply Oppy edits
 
 use crate::db::DbState;
-use opifex_core::{
-    store::{Run, RunMode, RunStatus},
-    AgentGraph,
-};
-use opifex_engine::ExecutionEngine;
 use rusqlite::params;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -26,12 +17,6 @@ use uuid::Uuid;
 // ============================================================================
 // Run commands (Phase 3)
 // ============================================================================
-
-#[derive(Deserialize)]
-pub struct RunAgentGraphInput {
-    pub agent_id: String,
-    pub mode: RunMode,
-}
 
 #[derive(Deserialize)]
 pub struct PinDataInput {
@@ -51,44 +36,6 @@ pub struct UnpinDataInput {
 #[derive(Deserialize)]
 pub struct GetPinnedDataInput {
     pub agent_id: String,
-}
-
-#[derive(Serialize)]
-pub struct RunStatusDto {
-    pub run_id: String,
-    pub agent_id: String,
-    pub status: RunStatus,
-    pub started_at: String,
-    pub ended_at: Option<String>,
-    pub node_count: usize,
-}
-
-#[tauri::command]
-pub async fn run_agent_graph(
-    db: State<'_, DbState>,
-    input: RunAgentGraphInput,
-) -> Result<Run, String> {
-    // Load the agent spec_json first (hold lock briefly)
-    let spec_json: String = {
-        let conn = db.conn.lock().map_err(|e| e.to_string())?;
-        conn.query_row(
-            "SELECT spec_json FROM agents WHERE id = ?1",
-            params![input.agent_id],
-            |row| row.get(0),
-        )
-        .map_err(|e| format!("Agent not found: {}", e))?
-    };
-
-    // Parse the graph from spec_json
-    let graph: AgentGraph = serde_json::from_str(&spec_json)
-        .map_err(|e| format!("Failed to parse agent graph: {}", e))?;
-
-    // Create execution engine and run (async, no mutex held)
-    let engine = ExecutionEngine::new(graph);
-    let run = engine.run_graph(input.mode).await
-        .map_err(|e| format!("Execution failed: {}", e))?;
-
-    Ok(run)
 }
 
 // ============================================================================
@@ -161,14 +108,6 @@ pub async fn get_pinned_data(
         .map_err(|e| e.to_string())?;
 
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
-}
-
-#[tauri::command]
-pub async fn get_run_status(
-    _db: State<'_, DbState>,
-    _input: GetPinnedDataInput,
-) -> Result<Option<RunStatusDto>, String> {
-    Ok(None)
 }
 
 // ============================================================================

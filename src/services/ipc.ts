@@ -348,12 +348,7 @@ export async function checkToolApproval(
   return { allowed: result.allowed, requiresApproval: result.requires_approval };
 }
 
-// Run IPC types (snake_case to match Rust backend)
-interface RunAgentGraphInput {
-  agent_id: string;
-  mode: 'live' | 'mock';
-}
-
+// Pin IPC types (snake_case to match Rust backend)
 interface PinDataInput {
   agent_id: string;
   node_id: string;
@@ -376,33 +371,6 @@ interface PinnedDataDto {
   port_id: string;
   value: any;
   created_at: string;
-}
-
-interface RunStatusDto {
-  run_id: string;
-  agent_id: string;
-  status: string;
-  started_at: string;
-  ended_at: string | null;
-  node_count: number;
-}
-
-interface Run {
-  id: string;
-  graph_id: string;
-  graph_hash: string;
-  mode: string;
-  scope_json: any;
-  trigger_json: any | null;
-  status: string;
-  error_json: any | null;
-  started_at: string;
-  ended_at: string | null;
-}
-
-// Run IPC
-export async function runAgentGraph(input: RunAgentGraphInput): Promise<Run> {
-  return invoke('run_agent_graph', { input });
 }
 
 // Simulation IPC. The canvas graph is session-only, so it is sent to the engine
@@ -468,6 +436,20 @@ export interface SimulationBlockParameter {
   sensitive: boolean;
 }
 
+// Mirrors `opifex_core::store::Run`; a simulation report carries one for the run it simulated.
+interface Run {
+  id: string;
+  graph_id: string;
+  graph_hash: string;
+  mode: string;
+  scope_json: any;
+  trigger_json: any | null;
+  status: string;
+  error_json: any | null;
+  started_at: string;
+  ended_at: string | null;
+}
+
 export interface SimulationValidationIssue {
   severity: 'Error' | 'Warning';
   code: string;
@@ -521,10 +503,6 @@ export async function unpinAgentData(input: UnpinDataInput): Promise<void> {
 
 export async function getPinnedData(input: GetPinnedDataInput): Promise<PinnedDataDto[]> {
   return invoke('get_pinned_data', { input });
-}
-
-export async function getRunStatus(input: GetPinnedDataInput): Promise<RunStatusDto | null> {
-  return invoke('get_run_status', { input });
 }
 
 // Skill IPC (snake_case to match Rust backend)
