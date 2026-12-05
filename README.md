@@ -194,7 +194,7 @@ API keys and the default model/provider are stored in the `settings` table. The 
 ## Testing
 
 ```bash
-# Frontend: 61 tests across 9 files (Vitest + happy-dom)
+# Frontend: 78 tests across 10 files (Vitest + happy-dom)
 npx vitest run
 
 # Frontend typecheck and production build
@@ -204,7 +204,7 @@ npm run build
 cargo test
 ```
 
-Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, and the canvas adapter. The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
+Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, the canvas adapter, and the App handlers behind rename, duplicate, export, import and save version (with `ipc.ts` and the Tauri file dialogs mocked). The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
 
 ## Current status
 
