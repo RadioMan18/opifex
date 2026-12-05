@@ -460,13 +460,51 @@ pub fn seed_starter_rows(state: &DbState) -> Result<Vec<String>, String> {
 
 #[cfg(test)]
 mod starter_seed {
+    //! The rows existing is not the promise; the library's Starters section is.
+    //! `list_agents` is the command the window asks, so it is invoked here over
+    //! the mock IPC layer rather than only counting rows in SQLite.
+
     use super::*;
     use crate::db::init_db;
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{
+        get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
+    };
+    use tauri::webview::InvokeRequest;
 
     fn starter_count(state: &DbState) -> i64 {
         let conn = state.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row("SELECT COUNT(*) FROM agents WHERE is_starter = 1", [], |row| row.get(0))
             .expect("count starter agents")
+    }
+
+    fn invoke<W: AsRef<tauri::Webview<MockRuntime>>>(
+        webview: &W,
+        cmd: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        get_ipc_response(
+            webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().expect("invoke url"),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().expect("json body"))
+    }
+
+    fn listed_ids(listing: &serde_json::Value) -> Vec<String> {
+        listing
+            .as_array()
+            .expect("a listing is an array")
+            .iter()
+            .map(|row| row["id"].as_str().expect("every row has an id").to_string())
+            .collect()
     }
 
     #[test]
@@ -480,7 +518,60 @@ mod starter_seed {
         assert!(!first_ids.is_empty(), "no starters were seeded");
         let seeded = starter_count(&first_state);
         assert_eq!(seeded as usize, first_ids.len());
-        drop(first_state);
+
+        // What the window asks for: the startup command, then both listings.
+        let app = mock_builder()
+            .manage::<DbState>(first_state)
+            .invoke_handler(tauri::generate_handler![seed_starter_agents, list_agents])
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview");
+
+        let reseeded = invoke(&webview, "seed_starter_agents", serde_json::json!({}))
+            .expect("startup seed");
+        let mut reseeded_ids: Vec<String> = reseeded
+            .as_array()
+            .expect("the seed command returns ids")
+            .iter()
+            .map(|id| id.as_str().expect("ids are strings").to_string())
+            .collect();
+        first_ids.sort();
+        reseeded_ids.sort();
+        assert_eq!(reseeded_ids, first_ids, "the startup seed reported a different set");
+
+        let library = invoke(
+            &webview,
+            "list_agents",
+            serde_json::json!({ "includeStarters": true }),
+        )
+        .expect("library listing");
+        let mut listed = listed_ids(&library);
+        assert_eq!(listed.len(), first_ids.len(), "the library must list every starter");
+        listed.sort();
+        assert_eq!(listed, first_ids, "the library listed a different set of starters");
+        assert!(
+            library
+                .as_array()
+                .expect("array")
+                .iter()
+                .all(|row| row["isStarter"] == true),
+            "every seeded row must reach the Starters section"
+        );
+
+        let user_only = invoke(
+            &webview,
+            "list_agents",
+            serde_json::json!({ "includeStarters": false }),
+        )
+        .expect("user listing");
+        assert!(
+            listed_ids(&user_only).is_empty(),
+            "a freshly seeded database has no user agents"
+        );
+
+        drop(app);
 
         // Relaunch: same file reopened, startup seed runs again.
         let second_state = init_db(&db_path).expect("reopen database");
