@@ -1,222 +1,252 @@
-# Opifex — AI Agent Builder for Businesses
+# Opifex — AI Agent Builder
 
 [![License](https://img.shields.io/github/license/RadioMan18/opifex)](https://github.com/RadioMan18/opifex/blob/main/LICENSE)
 [![Stars](https://img.shields.io/github/stars/RadioMan18/opifex)](https://github.com/RadioMan18/opifex/stargazers)
 [![Issues](https://img.shields.io/github/issues/RadioMan18/opifex)](https://github.com/RadioMan18/opifex/issues)
-[![Forks](https://img.shields.io/github/forks/RadioMan18/opifex)](https://github.com/RadioMan18/opifex/network/members)
 [![Tauri v2](https://img.shields.io/badge/tauri-v2-blue)](https://tauri.app/)
 [![Vue 3](https://img.shields.io/badge/vue-3-green)](https://vuejs.org/)
+[![Rust](https://img.shields.io/badge/rust-1.77.2%2B-orange)](https://www.rust-lang.org/)
 
-Opifex is a desktop application (Tauri v2 + Rust backend, Vue 3 frontend) for building AI agents through a chat-driven wizard interface. It helps AI practitioners and corporate teams design, configure, and manage AI agents via natural conversation with "Oppy," the Opifex Wizard.
+Opifex is a desktop application for building AI agents, written in Tauri v2 (Rust backend) and Vue 3 (TypeScript frontend). It has two workspaces over the same agent: a **Block Studio canvas** where you place, wire and configure blocks yourself, and **Oppy**, a chat wizard that interviews you and drafts the agent's plan.
+
+User documentation lives in **[USER_GUIDE.md](USER_GUIDE.md)**. This README covers what the app is, how it is put together, and how to build and run it.
 
 ## Table of Contents
 
 - [Overview](#overview)
-- ✨ [Features](#features)
-- 🏗️ [Architecture & Stack](#architecture--stack)
-- 📦 [Installation](#installation)
-- 🚀 [Usage](#usage)
-- 🤖 [Starter Agents](#starter-agents)
-- 🔧 [Configuration](#configuration)
-- 🧪 [Testing](#testing)
-- 🗺️ [Roadmap](#roadmap)
-- 📄 [License](#license)
+- [Features](#features)
+- [Architecture & stack](#architecture--stack)
+- [Requirements & installation](#requirements--installation)
+- [Running Opifex](#running-opifex)
+- [Using Opifex](#using-opifex)
+- [Data & storage](#data--storage)
+- [Testing](#testing)
+- [Current status](#current-status)
+- [Roadmap](#roadmap)
+- [Project documentation](#project-documentation)
+- [License](#license)
 
 ## Overview
 
-Opifex mimics the chat-driven agent builder pattern popularized by tools like Claude Artifacts and Microsoft Copilot Studio:
+Opifex models an agent as a **graph of typed blocks** — a trigger at the front, LLM, agent and tool blocks in the middle, control-flow and output blocks at the end — with data flowing along connections between ports. Both workspaces edit that idea: the canvas is the direct, structural way, and Oppy is the conversational way.
 
-- **Left pane:** Conversation with Oppy (the Wizard), who interviews you about what you want your agent to do
-- **Right pane:** A live, structured agent plan (goal, steps, tools, knowledge sources, triggers, outputs) that updates after every turn
+- **Canvas workspace:** drag blocks from the palette, wire output ports to input ports, configure each block in a six-tab inspector, arrange the graph, and run it.
+- **Oppy workspace:** chat with the wizard, confirm when it understands the task, and review or edit the structured plan it produces (goal, steps, tools, knowledge sources, triggers, outputs).
 
-The flow is:
-1. **Select or create an agent** from the library
-2. **Interview mode:** Oppy asks clarifying questions to understand your requirements
-3. **Build Agent:** Once you confirm, Oppy generates a structured JSON plan
-4. **Edit inline:** Modify goal, steps, tools, knowledge sources, triggers, and outputs directly in the right pane
-5. **Save versions:** Save named plan versions and export as JSON files
+The app is local-first. Agents, conversations, plans and settings live in a SQLite file in the OS app-data directory; models run through Ollama by default, with OpenAI and Anthropic available via your own API keys.
 
-## ✨ Features
+## Features
 
-### Core
-- **Split-pane UI:** Chat on the left, live agent plan on the right
-- **Wizard interview:** Oppy conducts a natural conversation to gather requirements before generating a plan
-- **Live plan updates:** The right pane updates after every conversation turn
-- **Inline plan editing:** Edit goal, steps, tools, knowledge sources, triggers, and outputs directly
-- **Agent library:** Save agents locally with starter templates pre-installed
-- **Agent CRUD:** Create, rename, duplicate, delete, export, and import agents
-- **Plan versioning:** Save and restore named versions of agent plans
-- **Model switching:** Switch between Ollama (local), OpenAI, and Anthropic providers
-- **API key management:** Securely store provider API keys in local settings
-- **Model download:** Pull new Ollama models from within the app
+### Block Studio canvas
 
-### Starter Agents (5)
-Shipped read-only and cloneable:
-1. **Customer Support Agent** — Handles customer inquiries and support tickets, grounded in FAQ/product docs
-2. **Research Agent** — Conducts web research and produces structured, cited reports
-3. **RAG Knowledge Agent** — Answers questions over internal company documents and knowledge base
-4. **Code Review Agent** — Reviews pull requests, identifies issues, suggests fixes
-5. **Content Writer Agent** — Drafts on-brand internal and external communications
+- **Block palette** — eight built-in blocks across Triggers, LLM, Agents, Tools, Control Flow, Utilities and Outputs, with categories, search and coloured kind dots. Drag any block onto the canvas.
+- **Typed ports and connections** — every block declares typed inputs and outputs; drag from an output handle to an input handle. Duplicate connections and same-node loops are refused.
+- **Node inspector with input mapping** — map any input to an upstream block's output, and edit typed parameters (text, numbers, selects, text areas, code, credentials).
+- **Undo/redo** — 100-step history over every structural change, with `Ctrl/Cmd+Z` and `Ctrl/Cmd+Shift+Z` / `Ctrl/Cmd+Y`. A node drag is one step; a drag that never moved is none.
+- **Auto layout** — layered arrangement by dependency depth, with cycles parked in a trailing column, applied as a single undoable action.
+- **Find in graph** — `Ctrl/Cmd+F` highlights matching blocks, shows `n/total`, and steps through matches with Enter.
+- **Grouping** — shift-click blocks and press `G` to draw a labelled box behind them; `Shift+G` ungroups.
+- **Disable for run** — `B` switches a block out of the run preview without deleting it, shown as a dashed card with an `off` badge.
+- **Canvas controls** — zoom cluster with Fit, snap-to-grid toggle, expand/collapse all, and collapsible palette and inspector rails so the canvas can use the full window.
 
-## 🏗️ Architecture & Stack
+### Runs
+
+- **Run Control bar** under the canvas: run, cancel, status chip (Idle, Running, Succeeded, Failed, Cancelled), success and error banners, and a summary with **Clear**.
+- **Run painting** — nodes are badged and bordered by state (succeeded, failed, skipped), edges are recoloured along the executed path, and every connection carries a direction arrowhead.
+- **Pins** — inspect values pinned to `node:port` pairs and unpin them.
+
+### Agents and content
+
+- **Agent library** — starter agents, your own agents, clone, rename, duplicate, delete, JSON export and import.
+- **Starter set** — five read-only agents (Customer Support, Research, RAG Knowledge, Code Review, Content Writer) seeded from `src-tauri/seeds/*.json`.
+- **Template marketplace** — add catalogue sources by URL, fetch their templates, and install them with version tracking.
+- **Plan versioning** — save, restore and compare named versions of an Oppy plan.
+
+### Agent configuration tabs
+
+- **Tools** — attach or detach tool blocks to an agent node; attaching creates the connection for you.
+- **Skills**, **Knowledge sources** and **Triggers** — named instruction sets, grounding providers with citation flags, and trigger kinds (app, webhook, scheduled, one-time, AI-managed). See [Current status](#current-status): these panels are ahead of their database tables.
+- **Connectors** — a connector manager component with account selection and per-tool approval presets exists, but is not mounted in the UI yet.
+
+### Models, chat and app shell
+
+- **Ollama integration** — list local models with sizes, pull new ones from inside the app, and stream chat completions.
+- **BYOK providers** — OpenAI and Anthropic keys are stored in local settings and used through the same chat surface.
+- **Oppy chat** — interview phase, Build Agent confirmation, streaming replies, retry on a failed build, and New Chat.
+- **App shell** — light and dark themes (persisted), a utility menu for API keys, agent import and returning to the library, and rails that float over the canvas on narrow windows.
+
+## Architecture & stack
 
 | Layer | Technology |
-|-------|-----------|
-| Shell | Tauri v2 (Rust) |
-| Frontend | Vue 3 + TypeScript + Vite |
-| Storage | SQLite (local file, app data directory) |
-| LLM Provider | Ollama (default), OpenAI, Anthropic |
-| Icons | PNG/ICO/ICNS/Android/iOS/Windows Store (generated from `opifex_icon.png`) |
+| --- | --- |
+| Desktop shell | Tauri v2 (2.11) |
+| Frontend | Vue 3.5 + TypeScript + Vite 6 |
+| Canvas | `@vue-flow/core` 1.48 (custom node and edge components) |
+| State | Pinia 4 stores |
+| Styling | Tailwind CSS v4 plus the app's CSS custom properties |
+| Storage | SQLite via `rusqlite` (bundled), in the OS app-data directory |
+| LLM providers | Ollama (default), OpenAI, Anthropic |
+| Tests | Vitest + happy-dom + Vue Test Utils; `cargo test` for the Rust crates |
 
-### Data Model (SQLite)
-- **agents** — Agent configurations (name, description, spec JSON, model, starter flag, timestamps)
-- **conversations** — Chat conversations linked to agents
-- **messages** — Individual chat messages with optional turn plan JSON
-- **settings** — Key/value store (default model, provider, API keys)
-- **plan_versions** — Saved plan snapshots with labels
+### Frontend layout
 
-## 📦 Installation
-
-### Prerequisites
-- **Node.js** (for frontend dev/build)
-- **Rust + Cargo** (for backend build)
-- **Ollama** (recommended local LLM provider, `http://localhost:11434`)
-
-### Build from Source
-
-```bash
-# Clone the repository
-git clone https://github.com/RadioMan18/opifex.git
-cd opifex
-
-# Install frontend dependencies
-npm install
-
-# Build frontend
-npm run build
-
-# Build and run the Tauri app
-cargo tauri dev
+```
+src/
+  App.vue                 shell, workspace switch, inspector rails, dialogs
+  components/
+    AgentCanvas.vue       Vue Flow canvas, controls, shortcuts, groups, search
+    BlockPalette.vue      categorised, searchable block list (drag source)
+    NodeInspector.vue     input mapping and parameter editors
+    RunControl.vue        run trigger, status, run painting
+    ChatPane.vue          Oppy interview and conversation
+    PlanPane.vue          plan editing, versions, compare
+    AgentLibrary.vue      starter/user agents and the template marketplace
+    PinPanel.vue          pinned data
+    ModelSelector.vue     model list and pull
+    canvas/               AgentNode, ConnectorNode, GroupNode, StepEdge, shared card CSS
+    inspector/            Tools, Skills, Knowledge, Triggers, Connectors panels
+  stores/                 graphStore (graph, history, run paint, groups), agentStore
+  services/               ipc.ts (Tauri commands), canvasLayout, runTrace, canvasAdapter
+  types/agent.ts          block, graph, plan, connector, run and template types
 ```
 
-Or build a release binary:
+### Rust workspace
+
+| Crate | Responsibility |
+| --- | --- |
+| `src-tauri` | Tauri app, SQLite schema, command handlers |
+| `crates/opifex-core` | Graph/block/run model, migrations, validator, expression evaluation |
+| `crates/opifex-engine` | Graph execution engine |
+| `crates/opifex-export` | LangGraph (Python) exporter with unsupported-node reporting |
+| `crates/opifex-sandbox` | Sandboxed JavaScript execution (`rquickjs`), JSON-lines protocol |
+| `crates/opifex-cli` | Headless CLI (`export`, docs) |
+
+Tauri commands are grouped under `src-tauri/src/commands/`: `agent`, `conversation`, `plan`, `run`, `template`, `connector`, `ollama`, `files`.
+
+## Requirements & installation
+
+**Prerequisites**
+
+- **Node.js** (frontend build and dev server)
+- **Rust 1.77.2+** with Cargo (backend)
+- **Ollama** at `http://localhost:11434` (recommended provider)
 
 ```bash
+git clone https://github.com/RadioMan18/opifex.git
+cd opifex
+npm install
+```
+
+On Linux, Tauri also needs its system webkit/GTK packages installed as described in the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+
+## Running Opifex
+
+```bash
+# Full desktop app with the Rust backend (agents, runs, library)
+cargo tauri dev
+
+# Release build with installers
 cargo tauri build
 ```
 
-The release binary is produced at `src-tauri/target/release/app.exe` (Windows) along with NSIS and MSI installers.
+On Windows, `run-opifex.bat` builds the frontend, builds the release binary and launches it. The binary is produced at `src-tauri/target/release/app.exe` alongside NSIS and MSI installers.
 
-### Using the Provided Script
+**Frontend-only mode**
 
 ```bash
-# Windows (PowerShell or cmd)
-.\run-opifex.bat
+npm run dev
 ```
 
-This builds the frontend, builds the Tauri release binary, and launches the app.
+This opens the canvas in a normal browser tab. It is a design-only mode: the app detects that the Tauri backend is absent and skips agent, library and run startup instead of failing noisily. Use it for UI work; use the desktop app for anything that touches data.
 
-## 🚀 Usage
+## Using Opifex
 
-### Creating Your First Agent
+The full walkthrough is in **[USER_GUIDE.md](USER_GUIDE.md)**. In short:
 
-1. **Launch Opifex** — You'll see the empty agent library
-2. **Create a new agent** — Click "+ Agent" or select a starter agent to clone
-3. **Name your agent** — Give it a descriptive name and optional description
-4. **Chat with Oppy** — Describe what you want your agent to do. Oppy will ask clarifying questions
-5. **Click "Build Agent"** — When Oppy says "Should I build this agent now?", confirm to generate the plan
-6. **Edit the plan** — Modify goal, steps, tools, knowledge sources, triggers, and outputs in the right pane
-7. **Save a version** — Click "Save Version" to save the current plan state and download as JSON
+1. Start the app and pick a model in the top bar (pull one if the list is empty).
+2. Create an agent, or clone a starter.
+3. Work in **Canvas** to build the graph, or in **Oppy** to have it drafted from a conversation.
+4. Drag blocks from the palette; the Entry Point trigger is placed for you on a new canvas.
+5. Select a block and configure it in the **Node** tab — input mapping first, then parameters.
+6. Wire outputs to inputs; use the **Tools** tab to hand tool blocks to an agent.
+7. Run **Auto layout** or arrange by hand.
+8. Press **Run Agent** in the Run Control bar and read the painted result.
+9. Save a plan version or export the agent as JSON.
 
-### Model Selection
+## Data & storage
 
-- **Ollama (Local):** Default, no API key needed. Pull models via the ⬇ button
-- **OpenAI:** Requires API key (set via 🔑 button)
-- **Anthropic:** Requires API key (set via 🔑 button)
+SQLite database (`opifex.db`):
 
-Switch providers in the top bar, then select a model from the dropdown.
-
-### Exporting Agents
-
-Click ⬇ (export) on any agent in the library to download its JSON configuration. You can import this JSON into another Opifex installation.
-
-## 🤖 Starter Agents
-
-| Agent | Purpose |
-|-------|---------|
-| Customer Support Agent | Resolves inquiries, manages tickets, grounded in FAQ/product docs |
-| Research Agent | Web research with structured, cited reports |
-| RAG Knowledge Agent | Q&A over internal company knowledge base |
-| Code Review Agent | PR review, bug detection, fix suggestions, approval |
-| Content Writer Agent | On-brand comms: announcements, newsletters, press releases |
-
-Starter agents are read-only but fully cloneable — clone one to create your own variant.
-
-## 🔧 Configuration
-
-### Environment
-No environment variables are required for basic operation. Ollama runs on `http://localhost:11434` by default.
-
-### Data Location
-The SQLite database (`opifex.db`) is stored in your platform's app data directory:
 - **Windows:** `%APPDATA%\Opifex\opifex.db`
 - **macOS:** `~/Library/Application Support/Opifex/opifex.db`
 - **Linux:** `~/.local/share/Opifex/opifex.db`
 
-### Icons
-Branded icons are generated from `opifex_icon.png` using `scripts/generate-icons.js`:
-```bash
-npm run generate-icons
-```
+Schema created at startup, from `src-tauri/src/db.rs` and the v2 migrations in `crates/opifex-core/src/migrations.rs`:
 
-## 🧪 Testing
+- **Core:** `agents`, `conversations`, `messages`, `settings`, `plan_versions`
+- **Content:** `template_sources`, `installed_templates`
+- **v2 graph and run model:** `block_definitions`, `agent_graphs`, `graph_snapshots`, `runs`, `node_runs`, `pinned_data`, `validation_runs`, `model_capabilities`, `agent_grants`, `agent_settings`
+- **Agent surfaces:** `subagents`, `channels`, `instruction_changes`, `evaluations`, `reflections`, `artifacts`, `setup_steps`
 
-### Rust Backend Tests
+API keys and the default model/provider are stored in the `settings` table. The theme preference is kept in browser local storage.
+
+## Testing
+
 ```bash
-cd src-tauri
+# Frontend: 59 tests across 9 files (Vitest + happy-dom)
+npx vitest run
+
+# Frontend typecheck and production build
+npm run build
+
+# Rust: 33 tests across the workspace crates
 cargo test
 ```
 
-### Frontend Tests
-```bash
-npm test
-# or
-npx vitest run
-```
+Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, and the canvas adapter. The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
 
-Both test suites must pass (6 Rust tests + 12 Vitest tests).
+## Current status
 
-## 🗺️ Roadmap
+Opifex is under active development toward a fully persistent block studio. What that means today:
 
-### Phase 1 — MVP (Complete)
-- ✅ Tauri v2 + Vue 3 scaffold with branded icons
-- ✅ SQLite storage with agent CRUD + 6 starter agents
-- ✅ Ollama integration (list/pull/chat/stream)
-- ✅ Split-pane wizard UI with live plan updates
-- ✅ Conversation/message persistence
-- ✅ Plan versioning (save/list/restore)
-- ✅ BYOK providers (OpenAI, Anthropic)
-- ✅ Interview mode with build confirmation
-- ✅ Save plan version as downloadable JSON
-- ✅ Home navigation from agent view
+**Working**
 
-### Phase 2 — Polish (Planned)
-- Agent export/import improvements
-- Plan comparison/diff between versions
-- Agent templates marketplace
-- Keyboard shortcuts
-- Dark mode
+- Agent library, starters, cloning, export/import, plan versions and the Oppy chat wizard.
+- The canvas as a design surface: blocks, connections, parameters, undo/redo, search, auto layout, grouping, disabling, zoom/fit/snap and expand/collapse.
+- Run Control with mock-mode execution, run painting, and pinned-data inspection.
+- Ollama listing/pulling and streamed chat, with BYOK keys for OpenAI and Anthropic.
+- Light/dark themes and the two-workspace shell.
 
-### Phase 3 — SaaS (Future)
-- Multi-tenancy and authentication
-- Cloud sync across devices
-- Team collaboration on agents
-- Agent marketplace
+**Not wired yet**
 
-## 📄 License
+- **Canvas graphs are not persisted.** The graph lives in a Pinia store for the session; there is no save/load command and it is not attached to the selected agent, even though `agent_graphs` and `graph_snapshots` tables exist. Closing the app loses the graph, its undo history, groups and disabled flags.
+- **Runs are mock-only and expect a graph.** Run Control always requests mock mode, and the backend parses the agent's `spec_json` as an agent graph — so agents built through Oppy (which store a plan) fail to parse instead of executing. Live node execution and per-node run records are not surfaced to the UI.
+- **Graph validation is not reachable from the UI.** The validator (missing/multiple triggers, cycles, dangling edges, type mismatches, unknown ports, unconnected required inputs) and the client-side check exist and are tested, but nothing calls them, so error styling stays dormant.
+- **A disabled block is not skipped by the engine** — the flag is canvas state only.
+- **`skills`, `knowledge_sources`, `triggers` and `connectors` have no tables.** Commands and screens exist for them, but no `CREATE TABLE` creates those tables, so creating or listing entries fails at runtime. `pinned_data` is created and works.
+- Pins can be listed and removed but not created from the UI; provider selection has a stored setting but no control in the top bar.
+- Connectors, subagents, abilities, channels, evaluations, reflections, artifacts, instruction changes, setup steps and messaging modes have Tauri commands but no screens.
 
-This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
+## Roadmap
+
+1. **Persist the canvas** — save and load `agent_graphs` per agent, with snapshot restore, so the studio survives a restart.
+2. **Live execution** — run against real nodes, persist `runs` and `node_runs`, and paint the canvas from actual per-node results instead of a derived trace.
+3. **Validation in the loop** — run the validator on change and before a run, and surface errors on nodes and edges.
+4. **Finish the agent surfaces** — add the missing tables, then the connector UI and approval flow, subagents, abilities and channels.
+5. **Plan-to-graph** — turn an Oppy plan into a starting graph so the two workspaces build on each other.
+6. **Export pipeline** — expose the LangGraph exporter and the headless CLI from the app.
+
+## Project documentation
+
+- **[USER_GUIDE.md](USER_GUIDE.md)** — end-user walkthrough, feature reference, shortcuts, troubleshooting, known limits.
+- **[CHANGELOG.md](CHANGELOG.md)** — release history.
+- `docs/` — UI design spec, implementation checklist, and the block catalogue under `docs/blocks/`.
+- `plans/` — the v2.0.0 build plans and AI-DLC implementation plan.
+
+## License
+
+MIT — see [LICENSE](LICENSE).
 
 ---
 
-Built with ❤️ using Tauri v2, Vue 3, and Rust.
+Built with ❤️ using Tauri v2, Vue 3 and Rust.
