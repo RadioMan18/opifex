@@ -1,5 +1,7 @@
 //! Database migrations for Opifex v2.0.0.
-//! All migrations are additive — no destructive changes.
+//! Migrations are additive — no data is dropped. The one exception is a guarded
+//! rebuild of `agent_grants` in `widen_agent_grant_kinds`, because SQLite cannot
+//! alter a CHECK constraint and its copy keeps every existing row.
 //! Applied via `run_migrations` in the Tauri `db.rs`.
 
 use rusqlite::Connection;
@@ -106,7 +108,7 @@ pub fn run_v2_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
         -- Agent grants (capability grants, e.g. network access)
         CREATE TABLE IF NOT EXISTS agent_grants (
             agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
-            kind TEXT NOT NULL CHECK (kind IN ('network')),
+            kind TEXT NOT NULL CHECK (kind IN ('network','connector')),
             value TEXT NOT NULL,
             granted_at TEXT NOT NULL DEFAULT (datetime('now')),
             PRIMARY KEY (agent_id, kind, value)
@@ -139,7 +141,100 @@ pub fn run_v2_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
         }
     }
 
+    run_v2_1_migrations(conn)?;
+
     Ok(())
+}
+
+/// Follow-up migrations for agent attachments.
+///
+/// `skills`, `knowledge_sources` and `triggers` had Tauri commands and inspector
+/// screens but no tables, so every create/list call failed at runtime. Connectors
+/// are not part of this: they are stored as `block_definitions` rows with
+/// `kind = 'tool'` and granted through `agent_grants`.
+pub fn run_v2_1_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
+    conn.execute_batch(
+        r#"
+        -- Skills (named instruction sets attached to an agent)
+        CREATE TABLE IF NOT EXISTS skills (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            description TEXT,
+            kind TEXT NOT NULL,
+            ai_editing_enabled INTEGER NOT NULL DEFAULT 0,
+            instructions TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_skills_agent ON skills(agent_id);
+
+        -- Knowledge sources (grounding providers, with a JSON list of source ids)
+        CREATE TABLE IF NOT EXISTS knowledge_sources (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+            name TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            source_ids TEXT NOT NULL DEFAULT '[]',
+            citations_enabled INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_knowledge_sources_agent ON knowledge_sources(agent_id);
+
+        -- Triggers (how an agent starts, optionally AI-managed)
+        CREATE TABLE IF NOT EXISTS triggers (
+            id TEXT PRIMARY KEY,
+            agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL,
+            config TEXT NOT NULL DEFAULT '{}',
+            ai_managed INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX IF NOT EXISTS idx_triggers_agent ON triggers(agent_id);
+        "#,
+    )?;
+
+    widen_agent_grant_kinds(conn)?;
+
+    Ok(())
+}
+
+/// `agent_grants` was created with `CHECK (kind IN ('network'))`, but
+/// `grant_connector` stores grants as `kind = 'connector'`, so every connector
+/// grant failed the constraint. SQLite cannot change a CHECK in place: databases
+/// created before this fix get their table rebuilt once, copying their rows.
+fn widen_agent_grant_kinds(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let table_sql: Option<String> = conn
+        .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='agent_grants'")
+        .and_then(|mut stmt| stmt.query_row([], |row| row.get::<_, Option<String>>(0)))
+        .unwrap_or(None);
+
+    // A missing table means this database predates v2 entirely; the CREATE above
+    // already uses the wider CHECK, so there is nothing to rebuild.
+    let needs_rebuild = matches!(table_sql, Some(sql) if !sql.contains("'connector'"));
+    if !needs_rebuild {
+        return Ok(());
+    }
+
+    conn.execute_batch(
+        r#"
+        BEGIN;
+        CREATE TABLE agent_grants_rebuilt (
+            agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+            kind TEXT NOT NULL CHECK (kind IN ('network','connector')),
+            value TEXT NOT NULL,
+            granted_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (agent_id, kind, value)
+        );
+        INSERT OR IGNORE INTO agent_grants_rebuilt (agent_id, kind, value, granted_at)
+            SELECT agent_id, kind, value, granted_at FROM agent_grants;
+        DROP TABLE agent_grants;
+        ALTER TABLE agent_grants_rebuilt RENAME TO agent_grants;
+        COMMIT;
+        "#,
+    )
 }
 
 #[cfg(test)]
@@ -223,5 +318,129 @@ mod tests {
         // Run twice — should not error
         run_v2_migrations(&conn).unwrap();
         run_v2_migrations(&conn).unwrap();
+    }
+
+    fn base_db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE agents (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                spec_json TEXT NOT NULL
+            );
+            INSERT INTO agents (id, name, spec_json) VALUES ('a1', 'Agent', '{}');
+            "#,
+        )
+        .unwrap();
+        conn
+    }
+
+    /// The insert statements are copied from the Tauri commands, so this fails if
+    /// a table drifts away from what `create_skill` / `create_knowledge_source` /
+    /// `create_trigger` write.
+    #[test]
+    fn test_attachment_tables_accept_command_writes() {
+        let conn = base_db();
+        run_v2_migrations(&conn).unwrap();
+
+        conn.execute(
+            r#"INSERT INTO skills (id, agent_id, name, description, kind, ai_editing_enabled, instructions, created_at, updated_at)
+               VALUES ('s1', 'a1', 'Research', 'Look things up', 'write_instructions', 1, 'Always cite.', '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z')"#,
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            r#"INSERT INTO knowledge_sources (id, agent_id, name, provider, source_ids, citations_enabled, created_at, updated_at)
+               VALUES ('k1', 'a1', 'Docs', 'notion', '["page-1"]', 1, '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z')"#,
+            [],
+        )
+        .unwrap();
+        conn.execute(
+            r#"INSERT INTO triggers (id, agent_id, kind, config, ai_managed, created_at, updated_at)
+               VALUES ('t1', 'a1', 'scheduled', '{"cron":"0 9 * * *"}', 0, '2025-01-01T00:00:00Z', '2025-01-01T00:00:00Z')"#,
+            [],
+        )
+        .unwrap();
+
+        let skill_count: i64 = conn
+            .query_row("SELECT COUNT(*) FROM skills WHERE agent_id = 'a1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(skill_count, 1);
+
+        let (source_ids, citations): (String, i64) = conn
+            .query_row(
+                "SELECT source_ids, citations_enabled FROM knowledge_sources WHERE id = 'k1'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(source_ids, "[\"page-1\"]");
+        assert_eq!(citations, 1);
+
+        let trigger_kind: String = conn
+            .query_row("SELECT kind FROM triggers WHERE id = 't1'", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(trigger_kind, "scheduled");
+    }
+
+    /// Connectors are granted as `kind = 'connector'`, which the original
+    /// `CHECK (kind IN ('network'))` rejected.
+    #[test]
+    fn test_connector_grants_are_allowed() {
+        let conn = base_db();
+        run_v2_migrations(&conn).unwrap();
+
+        conn.execute(
+            "INSERT OR REPLACE INTO agent_grants (agent_id, kind, value, granted_at) VALUES ('a1', 'connector', 'c1', '2025-01-01T00:00:00Z')",
+            [],
+        )
+        .unwrap();
+
+        let grants: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM agent_grants WHERE kind = 'connector' AND agent_id = 'a1'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(grants, 1);
+    }
+
+    /// A database created before the fix keeps its network grant through the
+    /// table rebuild and can then accept connector grants.
+    #[test]
+    fn test_agent_grant_rebuild_keeps_existing_rows() {
+        let conn = base_db();
+        conn.execute_batch(
+            r#"
+            CREATE TABLE agent_grants (
+                agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK (kind IN ('network')),
+                value TEXT NOT NULL,
+                granted_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (agent_id, kind, value)
+            );
+            INSERT INTO agent_grants (agent_id, kind, value) VALUES ('a1', 'network', 'https://example.com');
+            "#,
+        )
+        .unwrap();
+
+        run_v2_migrations(&conn).unwrap();
+
+        let value: String = conn
+            .query_row(
+                "SELECT value FROM agent_grants WHERE kind = 'network'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(value, "https://example.com");
+
+        conn.execute(
+            "INSERT INTO agent_grants (agent_id, kind, value) VALUES ('a1', 'connector', 'c1')",
+            [],
+        )
+        .unwrap();
     }
 }

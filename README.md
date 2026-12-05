@@ -65,8 +65,8 @@ The app is local-first. Agents, conversations, plans and settings live in a SQLi
 ### Agent configuration tabs
 
 - **Tools** — attach or detach tool blocks to an agent node; attaching creates the connection for you.
-- **Skills**, **Knowledge sources** and **Triggers** — named instruction sets, grounding providers with citation flags, and trigger kinds (app, webhook, scheduled, one-time, AI-managed). See [Current status](#current-status): these panels are ahead of their database tables.
-- **Connectors** — a connector manager component with account selection and per-tool approval presets exists, but is not mounted in the UI yet.
+- **Skills**, **Knowledge sources** and **Triggers** — named instruction sets, grounding providers with citation flags, and trigger kinds (app, webhook, scheduled, one-time, AI-managed). Each tab has its own table: `skills`, `knowledge_sources`, `triggers`.
+- **Connectors** — a connector manager component with account selection and per-tool approval presets exists, but is not mounted in the UI yet. Connectors are stored as `block_definitions` rows with `kind = 'tool'` and granted per agent through `agent_grants` (`kind = 'connector'`).
 
 ### Models, chat and app shell
 
@@ -186,6 +186,7 @@ Schema created at startup, from `src-tauri/src/db.rs` and the v2 migrations in `
 - **Core:** `agents`, `conversations`, `messages`, `settings`, `plan_versions`
 - **Content:** `template_sources`, `installed_templates`
 - **v2 graph and run model:** `block_definitions`, `agent_graphs`, `graph_snapshots`, `runs`, `node_runs`, `pinned_data`, `validation_runs`, `model_capabilities`, `agent_grants`, `agent_settings`
+- **Agent attachments:** `skills`, `knowledge_sources`, `triggers`
 - **Agent surfaces:** `subagents`, `channels`, `instruction_changes`, `evaluations`, `reflections`, `artifacts`, `setup_steps`
 
 API keys and the default model/provider are stored in the `settings` table. The theme preference is kept in browser local storage.
@@ -199,7 +200,7 @@ npx vitest run
 # Frontend typecheck and production build
 npm run build
 
-# Rust: 33 tests across the workspace crates
+# Rust: 32 tests across the workspace crates
 cargo test
 ```
 
@@ -223,7 +224,7 @@ Opifex is under active development toward a fully persistent block studio. What 
 - **Runs are mock-only and expect a graph.** Run Control always requests mock mode, and the backend parses the agent's `spec_json` as an agent graph — so agents built through Oppy (which store a plan) fail to parse instead of executing. Live node execution and per-node run records are not surfaced to the UI.
 - **Graph validation is not reachable from the UI.** The validator (missing/multiple triggers, cycles, dangling edges, type mismatches, unknown ports, unconnected required inputs) and the client-side check exist and are tested, but nothing calls them, so error styling stays dormant.
 - **A disabled block is not skipped by the engine** — the flag is canvas state only.
-- **`skills`, `knowledge_sources`, `triggers` and `connectors` have no tables.** Commands and screens exist for them, but no `CREATE TABLE` creates those tables, so creating or listing entries fails at runtime. `pinned_data` is created and works.
+- **The agent attachment tables are new and untested end to end.** `skills`, `knowledge_sources` and `triggers` now exist and match their commands column for column, and connector grants pass their constraint, but nothing exercises the round trip through the desktop app yet.
 - Pins can be listed and removed but not created from the UI; provider selection has a stored setting but no control in the top bar.
 - Connectors, subagents, abilities, channels, evaluations, reflections, artifacts, instruction changes, setup steps and messaging modes have Tauri commands but no screens.
 
@@ -232,7 +233,7 @@ Opifex is under active development toward a fully persistent block studio. What 
 1. **Persist the canvas** — save and load `agent_graphs` per agent, with snapshot restore, so the studio survives a restart.
 2. **Live execution** — run against real nodes, persist `runs` and `node_runs`, and paint the canvas from actual per-node results instead of a derived trace.
 3. **Validation in the loop** — run the validator on change and before a run, and surface errors on nodes and edges.
-4. **Finish the agent surfaces** — add the missing tables, then the connector UI and approval flow, subagents, abilities and channels.
+4. **Finish the agent surfaces** — the connector UI and approval flow, subagents, abilities and channels.
 5. **Plan-to-graph** — turn an Oppy plan into a starting graph so the two workspaces build on each other.
 6. **Export pipeline** — expose the LangGraph exporter and the headless CLI from the app.
 

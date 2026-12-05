@@ -330,7 +330,7 @@ Rules of thumb: exactly one Entry Point per graph; terminal outputs end a chain;
 | Plan versions | Same database | Yes |
 | Installed templates, template sources | Same database | Yes |
 | Pins | Same database | Yes |
-| Skills, knowledge sources, triggers | Backend commands and screens exist, but their tables are missing from the schema, so saving one fails | **No** |
+| Skills, knowledge sources, triggers | Same database (`skills`, `knowledge_sources`, `triggers`) | Yes |
 | Default model, provider, API keys | Same database (`settings`) | Yes |
 | Theme | Browser local storage | Yes |
 | **Canvas graph (blocks, wires, positions)** | Frontend store, in memory | **No** |
@@ -367,7 +367,7 @@ Database location:
 
 These are current, deliberate boundaries rather than bugs to work around silently. They are listed so you know which parts of your work the app is keeping for you.
 
-1. **The canvas graph is session-only.** There is no save or load for a canvas graph, and the graph is not attached to the agent you selected. Closing the app loses the blocks, wires, positions, undo history, disabled flags and groups. Agents, plan versions and pins *are* saved (but see limitation 10 for the configuration tabs).
+1. **The canvas graph is session-only.** There is no save or load for a canvas graph, and the graph is not attached to the agent you selected. Closing the app loses the blocks, wires, positions, undo history, disabled flags and groups. Agents, plan versions, pins and the configuration tabs *are* saved.
 2. **Runs are mock-mode and read the agent's stored spec as a graph.** The Run Control bar always requests mock mode, and the backend parses the agent's `spec_json` as an agent graph. Agents produced through the Oppy interview store a *plan* instead, so running one fails with a parse error rather than executing. Live model execution from the canvas is not wired yet.
 3. **Graph validation has no trigger in the UI.** The validator (missing trigger, multiple triggers, cycles, dangling edges, type mismatches, unconnected required inputs) is implemented and tested in Rust, and the store has a client-side check, but neither is called by a button or on change. Error styling on cards therefore stays dormant.
 4. **A disabled block is not skipped by the engine.** Disabling affects the canvas and the run *preview* only; the backend has no field for it, so a real execution would still include the block.
@@ -376,8 +376,6 @@ These are current, deliberate boundaries rather than bugs to work around silentl
 7. **Pins can be read and removed, not created,** from the UI.
 8. **Provider choice has a setting but no control.** The provider is stored and read at startup; the top bar exposes the model list, not a provider switch.
 9. **The template marketplace needs a reachable source.** Adding a source URL that serves no catalogue produces an empty marketplace, not an error you can act on from the panel.
-10. **Skills, knowledge sources and triggers cannot be saved.** Their screens and backend commands exist, but no migration creates the `skills`, `knowledge_sources`, `triggers` or `connectors` tables, so creating or listing entries fails at runtime. Pins use the `pinned_data` table, which does exist.
-
 ---
 
 ## Glossary
