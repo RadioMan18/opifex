@@ -200,7 +200,10 @@ npx vitest run
 # Frontend typecheck and production build
 npm run build
 
-# Rust: 46 tests across the workspace crates, including the Tauri IPC, starter-seed, export→import, rename/duplicate, connector-grant and conversation-history tests
+# Rust: 46 tests across the workspace crates — 6 of them the app-crate IPC modules
+# (simulation_ipc, starter_seed, export_import_roundtrip, row_actions,
+# connector_grants, conversation_history). Each module can also be run alone:
+#   cargo test --manifest-path src-tauri/Cargo.toml --lib <module>
 cargo test
 ```
 
