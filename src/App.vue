@@ -491,22 +491,25 @@ async function handleInstallMarketplaceTemplate(templateId: string, version: str
 }
 
 async function handleImportAgent() {
-  const filePath = await tauriOpenDialog({
+  const selection = await tauriOpenDialog({
     multiple: false,
     filters: [{ name: 'JSON', extensions: ['json'] }],
   });
 
-  if (filePath && filePath.length > 0) {
-    try {
-      const content = await tauriReadFile(filePath[0]);
-      const text = new TextDecoder().decode(content);
-      const agent = await importAgent(text);
-      if (agent) {
-        await selectAgent(agent.id);
-      }
-    } catch (err: any) {
-      state.error = err?.message || String(err);
+  // With `multiple: false` the plugin answers with one path, not a list.
+  const filePath = typeof selection === 'string' ? selection : selection?.[0];
+  if (!filePath) return;
+
+  try {
+    const content = await tauriReadFile(filePath);
+    const text = new TextDecoder().decode(content);
+    const agent = await importAgent(text);
+    if (agent) {
+      showImportDialog.value = false;
+      await selectAgent(agent.id);
     }
+  } catch (err: any) {
+    state.error = err?.message || String(err);
   }
 }
 
@@ -530,9 +533,29 @@ async function handleDuplicateAgent(id: string) {
   }
 }
 
-async function handleExportAgent() {
-  if (currentAgent.value) {
-    await exportAgent(currentAgent.value.id);
+async function handleExportAgent(id?: string) {
+  const agentId = id ?? currentAgent.value?.id;
+  if (!agentId) return;
+
+  let json: string;
+  try {
+    // The backend returns the agent document; writing it to a file is ours to do.
+    json = await exportAgent(agentId);
+  } catch {
+    return; // exportAgent already reported the reason in state.error
+  }
+
+  const name = state.agents.find((row) => row.id === agentId)?.name || 'agent';
+  const filePath = await tauriSaveDialog({
+    defaultPath: `${name.replace(/[\\/:*?"<>|]+/g, '-')}.json`,
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (!filePath) return;
+
+  try {
+    await ipcWriteFile(filePath, json);
+  } catch (err: any) {
+    state.error = err?.message || String(err);
   }
 }
 

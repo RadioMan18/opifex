@@ -417,6 +417,81 @@ mod starter_seed {
     }
 }
 
+#[cfg(test)]
+mod export_import_roundtrip {
+    //! `export_agent` → `import_agent` through Tauri's IPC layer on the mock
+    //! runtime, over a real SQLite file: the document Export writes is exactly
+    //! what Import Agent reads back.
+
+    use super::{export_agent, import_agent, seed_starter_rows};
+    use crate::db::{init_db, DbState};
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{
+        get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
+    };
+    use tauri::webview::InvokeRequest;
+
+    fn invoke<W: AsRef<tauri::Webview<MockRuntime>>>(
+        webview: &W,
+        cmd: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        get_ipc_response(
+            webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().expect("invoke url"),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().expect("json body"))
+    }
+
+    #[test]
+    fn exported_agent_imports_again() {
+        let dir = std::env::temp_dir().join(format!("opifex-export-{}", uuid::Uuid::new_v4()));
+        let db_path = dir.join("opifex.db");
+        let state = init_db(&db_path).expect("init database");
+        let seeded = seed_starter_rows(&state).expect("seed starters");
+        let original_id = seeded.first().cloned().expect("a starter agent to export");
+
+        let app = mock_builder()
+            .manage::<DbState>(state)
+            .invoke_handler(tauri::generate_handler![export_agent, import_agent])
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview");
+
+        let exported = invoke(&webview, "export_agent", serde_json::json!({ "id": original_id }))
+            .expect("exported agent");
+        let document = exported.as_str().expect("export returns a JSON document").to_string();
+        let original: serde_json::Value = serde_json::from_str(&document).expect("agent json");
+
+        let imported = invoke(
+            &webview,
+            "import_agent",
+            serde_json::json!({ "agentJson": document }),
+        )
+        .expect("imported agent");
+
+        assert_eq!(imported["name"], original["name"]);
+        assert_eq!(imported["description"], original["description"]);
+        assert_eq!(imported["model"], original["model"]);
+        assert_eq!(imported["specJson"], original["specJson"]);
+        assert_ne!(imported["id"], original["id"], "import must create a new row");
+        assert_eq!(imported["isStarter"], false, "an imported copy is a user agent");
+
+        drop(app);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
 #[tauri::command]
 pub fn load_user_agents(state: State<'_, DbState>) -> Result<Vec<String>, String> {
     let user_agents_dir = user_agents_dir()?;
