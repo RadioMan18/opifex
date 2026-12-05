@@ -187,7 +187,7 @@ Schema created at startup, from `src-tauri/src/db.rs` and the v2 migrations in `
 - **Content:** `template_sources`, `installed_templates`
 - **v2 graph and run model:** `block_definitions`, `agent_graphs`, `graph_snapshots`, `runs`, `node_runs`, `pinned_data`, `validation_runs`, `model_capabilities`, `agent_grants`, `agent_settings`
 - **Agent attachments:** `skills`, `knowledge_sources`, `triggers`
-- **Agent surfaces:** `subagents`, `channels`, `instruction_changes`, `evaluations`, `reflections`, `artifacts`, `setup_steps`
+- **Agent surfaces:** `subagents`, `channels`, `instruction_changes`, `evaluations`, `reflections`, `artifacts`, `setup_steps` (tables exist; only subagents, abilities and channels have commands, and none has a screen)
 
 API keys and the default model/provider are stored in the `settings` table. The theme preference is kept in browser local storage.
 
@@ -228,8 +228,9 @@ Opifex is under active development toward a fully persistent block studio. What 
 - **Validation runs only when you press Run simulation.** The validator (missing/multiple triggers, cycles, dangling edges, type mismatches, unknown ports, unconnected required inputs) is wired to that button and its errors also mark the named cards, but nothing validates as you edit or before saving. The store's client-side check is unused.
 - **Disabled blocks are honoured by simulation only** — the flag is canvas state, applied when the graph is sent for a run and lost on restart.
 - **The agent attachment tables are new and untested end to end.** `skills`, `knowledge_sources` and `triggers` now exist and match their commands column for column, and connector grants pass their constraint, but nothing exercises the round trip through the desktop app yet.
-- Pins can be listed and removed but not created from the UI; provider selection has a stored setting but no control in the top bar.
-- Connectors, subagents, abilities, channels, evaluations, reflections, artifacts, instruction changes, setup steps and messaging modes have Tauri commands but no screens.
+- **Pins are stored but not consumed.** A finished run's value can be pinned from the Node tab and unpinned from the Pins tab, and the engine can seed pinned values into a node's inputs, but every block runtime ignores its inputs, so a pin changes nothing in the next run.
+- Provider selection has a stored setting but no control in the top bar.
+- Subagents, abilities and channels have Tauri commands but no screens. Evaluations, reflections, artifacts, instruction changes, setup steps and messaging modes have tables only: their speculative commands were never registered and have been removed, so a missing command now means "not built" rather than "half built".
 
 ## Roadmap
 

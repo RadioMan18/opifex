@@ -35,13 +35,6 @@ pub use run::{
     CreateSubagentInput, ListSubagentsInput,
     ListAbilitiesInput,
     CreateChannelInput, ListChannelsInput,
-    CreateInstructionChangeInput, InstructionChangeDto, ListInstructionChangesInput,
-    CreateEvaluationInput, EvaluationDto, ListEvaluationsInput,
-    CreateReflectionInput, ReflectionDto, ListReflectionsInput,
-    CreateArtifactInput, ArtifactDto, ListArtifactsInput,
-    SetMessagingModeInput, MessagingModeDto, GetMessagingModeInput,
-    CreateSetupStepInput, SetupStepDto, ListSetupStepsInput,
-    ApplyOppyEditInput, ApplyOppyEditOutput,
 };
 #[allow(dead_code, unused_imports)]
 pub use ollama::{
