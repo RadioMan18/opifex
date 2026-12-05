@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PropType, ref } from 'vue';
+import { onBeforeUnmount, PropType, ref, watch } from 'vue';
 import type { OllamaModel } from '@/types/agent';
 
 const PULL_SENTINEL = '__pull__';
@@ -40,6 +40,22 @@ function handleModelChange(event: Event) {
   }
   props.onChange(select.value);
 }
+
+// Escape is heard on the document, not the dialog: the input is not focused when
+// the dialog opens, so a handler bound to the overlay would miss the first press.
+function handleKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && showPullDialog.value) {
+    event.stopPropagation();
+    closePullDialog();
+  }
+}
+
+watch(showPullDialog, (open) => {
+  if (open) document.addEventListener('keydown', handleKeydown);
+  else document.removeEventListener('keydown', handleKeydown);
+});
+
+onBeforeUnmount(() => document.removeEventListener('keydown', handleKeydown));
 
 function confirmPull() {
   const modelName = pullName.value.trim();

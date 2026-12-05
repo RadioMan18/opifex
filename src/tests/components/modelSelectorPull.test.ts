@@ -89,6 +89,31 @@ describe('ModelSelector pull dialog', () => {
     expect(onPull).toHaveBeenCalledWith('mistral');
   });
 
+  it('closes on Escape without pulling', async () => {
+    const { wrapper, onPull } = mountSelector();
+    await openDialog(wrapper);
+    await wrapper.find('.form-input').setValue('mistral');
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await wrapper.vm.$nextTick();
+
+    expect(onPull).not.toHaveBeenCalled();
+    expect(wrapper.find('.modal-overlay').exists()).toBe(false);
+  });
+
+  it('stops listening for Escape once the dialog is closed', async () => {
+    const { wrapper } = mountSelector();
+    await openDialog(wrapper);
+    await wrapper.find('.btn-cancel').trigger('click');
+
+    // A stray Escape after closing must not reopen or throw.
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    await wrapper.vm.$nextTick();
+
+    expect(wrapper.find('.modal-overlay').exists()).toBe(false);
+    wrapper.unmount();
+  });
+
   it('routes the Pull entry in the dropdown to the dialog, not to onChange', async () => {
     const { wrapper, onChange, onPull } = mountSelector();
 
