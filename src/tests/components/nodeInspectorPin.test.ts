@@ -75,41 +75,26 @@ describe('NodeInspector pin output', () => {
     mockPinAgentData.mockResolvedValue(undefined);
   });
 
-  it('pins the simulated value to the block\'s output port', async () => {
+  it('pins the node\'s simulated output once, with no port to choose', async () => {
     setUpRun({ answer: 42 });
     const wrapper = mount(NodeInspector, {
       props: { nodeId, agentId: 'agent-1' },
     });
 
     expect(wrapper.text()).toContain('Last simulation');
+    // The panel's only select is the input mapping: the pin has no port choice.
+    expect(wrapper.findAll('select')).toHaveLength(1);
+    expect(wrapper.find('.pin-output').text()).toContain('Pin output');
     await wrapper.find('.pin-output').trigger('click');
     await flushPromises();
 
     expect(mockPinAgentData).toHaveBeenCalledWith({
       agent_id: 'agent-1',
       node_id: nodeId,
-      port_id: 'completion',
+      port_id: 'output',
       value: { answer: 42 },
     });
     expect(wrapper.text()).toContain('Pinned');
-  });
-
-  it('pins against the port chosen in the select', async () => {
-    setUpRun('all done');
-    const wrapper = mount(NodeInspector, {
-      props: { nodeId, agentId: 'agent-1' },
-    });
-
-    await wrapper.find('select').setValue('trace');
-    await wrapper.find('.pin-output').trigger('click');
-    await flushPromises();
-
-    expect(mockPinAgentData).toHaveBeenCalledWith({
-      agent_id: 'agent-1',
-      node_id: nodeId,
-      port_id: 'trace',
-      value: 'all done',
-    });
   });
 
   it('cannot pin while no agent is open', async () => {

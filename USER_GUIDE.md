@@ -126,8 +126,8 @@ The canvas is painted from the engine's own per-block results: each card carries
 ### Step 9 — Read the result and inspect data
 
 - **On the canvas:** green succeeded nodes, red failed nodes, muted skipped nodes, and edges that match. **Clear** returns the canvas to its normal colours.
-- **Node tab:** select a block after a run to see its **Last simulation** panel — status, the output the engine returned (as JSON), any error, token counts when the runtime reports them, and a **Pin** control that keeps that value against one of the block's output ports.
-- **Node tab:** the *Last simulation* panel also has a port select and **Pin**, so the value the run produced can be kept against one of the block's output ports.
+- **Node tab:** select a block after a run to see its **Last simulation** panel — status, the output the engine returned (as JSON), any error, token counts when the runtime reports them, and a **Pin output** control that keeps that value for the block.
+- **Node tab:** the *Last simulation* panel also has **Pin output**, so the value the run produced can be kept for that block.
 - **Pins tab:** lists the values pinned to node/port pairs for this agent, with a **Refresh** button and an **Unpin** action per pin. Pinning is how you keep a known-good value around while iterating.
 
 ### Step 10 — Save and export your work
@@ -216,9 +216,9 @@ Lists every tool block on the canvas, with an *N active* count, and an **Attach*
 
 **Where:** the **Pins** tab.
 
-Shows the values pinned to `node:port` pairs for the current agent, each with its timestamp, a formatted value, and **Unpin**. **Refresh** reloads the list.
+Shows the values pinned to nodes for the current agent, each with its timestamp, a formatted value, and **Unpin**. **Refresh** reloads the list.
 
-**Creating a pin:** run the graph, select the block in the canvas, and use the **Node** tab's *Last simulation* panel: pick one of the block's output ports and press **Pin**. Pinning the same port again replaces the stored value rather than adding a second row. The pin belongs to the open agent, so it survives a restart; with no agent open the button is disabled.
+**Creating a pin:** run the graph, select the block in the canvas, and press **Pin output** in the **Node** tab's *Last simulation* panel. A simulation produces one value per node, so a node has one pin: pinning the same node again replaces that value rather than adding a second row. The pin belongs to the open agent, so it survives a restart; with no agent open the button is disabled.
 
 **When:** you are iterating on one leg of a graph and want a stable input to stand in for a real one.
 

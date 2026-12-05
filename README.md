@@ -194,7 +194,7 @@ API keys and the default model/provider are stored in the `settings` table. The 
 ## Testing
 
 ```bash
-# Frontend: 82 tests across 11 files (Vitest + happy-dom)
+# Frontend: 81 tests across 11 files (Vitest + happy-dom)
 npx vitest run
 
 # Frontend typecheck and production build

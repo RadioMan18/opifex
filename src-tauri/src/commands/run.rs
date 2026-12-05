@@ -1508,7 +1508,7 @@ mod pinned_data {
     }
 
     #[test]
-    fn pins_persist_node_and_port_values() {
+    fn pins_persist_one_value_per_node() {
         let dir = std::env::temp_dir().join(format!("opifex-pins-{}", uuid::Uuid::new_v4()));
         let db_path = dir.join("opifex.db");
         let state = init_db(&db_path).expect("init database");
@@ -1542,10 +1542,10 @@ mod pinned_data {
             .expect("pinned value")
         };
 
-        pin("node-1", "completion", serde_json::json!({ "answer": 42 }));
-        pin("node-1", "trace", serde_json::json!("done"));
-        // Pinning the same node/port again replaces the stored value.
-        pin("node-1", "completion", serde_json::json!({ "answer": 43 }));
+        pin("node-1", "output", serde_json::json!({ "answer": 42 }));
+        pin("node-2", "output", serde_json::json!("done"));
+        // Pinning the same node again replaces the stored value.
+        pin("node-1", "output", serde_json::json!({ "answer": 43 }));
 
         let pinned = invoke(
             &webview,
@@ -1554,22 +1554,21 @@ mod pinned_data {
         )
         .expect("listed pins");
         let rows = pinned.as_array().expect("pin rows");
-        assert_eq!(rows.len(), 2, "one row per node/port: {rows:?}");
+        assert_eq!(rows.len(), 2, "one row per node: {rows:?}");
         assert_eq!(rows[0]["node_id"], "node-1");
-        assert_eq!(rows[0]["port_id"], "completion");
         assert_eq!(
             rows[0]["value"]["answer"], 43,
             "the second pin replaced the first"
         );
         assert!(rows[0]["created_at"].is_string());
-        assert_eq!(rows[1]["port_id"], "trace");
+        assert_eq!(rows[1]["node_id"], "node-2");
         assert_eq!(rows[1]["value"], "done");
 
         invoke(
             &webview,
             "unpin_agent_data",
             serde_json::json!({
-                "input": { "agent_id": "agent-1", "node_id": "node-1", "port_id": "trace" }
+                "input": { "agent_id": "agent-1", "node_id": "node-2", "port_id": "output" }
             }),
         )
         .expect("unpinned value");
@@ -1582,7 +1581,7 @@ mod pinned_data {
         assert_eq!(
             remaining.as_array().map(|rows| rows.len()),
             Some(1),
-            "only the other port is left"
+            "only the other node is left"
         );
 
         // Another agent owns its own pins.

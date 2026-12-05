@@ -21,8 +21,11 @@
         class="p-2.5 rounded bg-slate-800 border border-slate-700"
       >
         <div class="flex items-center justify-between mb-1">
-          <span class="text-xs font-mono text-slate-400 truncate max-w-[200px]">
-            {{ pin.node_id }}:{{ pin.port_id }}
+          <span
+            class="text-xs font-mono text-slate-400 truncate max-w-[200px]"
+            :title="`${pin.node_id}:${pin.port_id}`"
+          >
+            {{ pin.node_id }}
           </span>
           <button
             @click="unpin(pin.node_id, pin.port_id)"
