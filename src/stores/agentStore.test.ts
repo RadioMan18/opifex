@@ -19,6 +19,7 @@ import {
   ollamaSetApiKey,
   createConversation,
   listConversations,
+  loadMessages,
   saveMessage,
   savePlanVersion,
   listPlanVersions,
@@ -40,6 +41,7 @@ const mockOllamaSetProvider = vi.mocked(ollamaSetProvider)
 const mockOllamaSetApiKey = vi.mocked(ollamaSetApiKey)
 const mockCreateConversation = vi.mocked(createConversation)
 const mockListConversations = vi.mocked(listConversations)
+const mockLoadMessages = vi.mocked(loadMessages)
 const mockSaveMessage = vi.mocked(saveMessage)
 const mockSavePlanVersion = vi.mocked(savePlanVersion)
 const mockListPlanVersions = vi.mocked(listPlanVersions)
@@ -75,6 +77,7 @@ const mockConversation = {
 describe('useAgentStore', () => {
   beforeEach(() => {
     vi.clearAllMocks()
+    mockLoadMessages.mockResolvedValue([])
     const store = useAgentStore()
     store.state.agents = []
     store.state.currentAgent = null
@@ -126,6 +129,66 @@ describe('useAgentStore', () => {
       expect(store.state.currentAgent).toEqual(mockAgent)
       expect(store.state.currentPlan).toBeNull()
       expect(store.state.messages).toEqual([])
+      expect(store.state.currentConversationId).toBeNull()
+      expect(mockLoadMessages).not.toHaveBeenCalled()
+    })
+
+    it('should reopen the newest conversation with its messages and plan', async () => {
+      const plan = {
+        goal: 'Triage support tickets',
+        steps: [{ action: 'Read the ticket', inputs: [], requiresApproval: false }],
+        tools: [],
+        knowledgeSources: [],
+        triggers: [],
+        outputs: [],
+      }
+      mockGetAgent.mockResolvedValue(mockAgent)
+      mockListConversations.mockResolvedValue([mockConversation])
+      mockListPlanVersions.mockResolvedValue([])
+      mockLoadMessages.mockResolvedValue([
+        {
+          id: 'msg-1',
+          conversationId: 'conv-1',
+          role: 'user',
+          content: 'Build a triage agent',
+          turnPlanJson: null,
+          createdAt: '2024-01-01T00:00:00Z',
+        },
+        {
+          id: 'msg-2',
+          conversationId: 'conv-1',
+          role: 'assistant',
+          content: 'Here is the plan',
+          turnPlanJson: plan,
+          createdAt: '2024-01-01T00:00:05Z',
+        },
+      ])
+
+      const store = useAgentStore()
+      await store.selectAgent('test-agent-1')
+
+      expect(mockLoadMessages).toHaveBeenCalledWith('conv-1')
+      expect(store.state.currentConversationId).toBe('conv-1')
+      expect(store.state.messages.map(message => message.id)).toEqual(['msg-1', 'msg-2'])
+      expect(store.state.messages[1].role).toBe('assistant')
+      expect(store.state.currentPlan).toEqual(plan)
+      expect(store.state.interviewing).toBe(false)
+      expect(store.state.error).toBeNull()
+    })
+
+    it('should keep the agent selected when history cannot be read', async () => {
+      mockGetAgent.mockResolvedValue(mockAgent)
+      mockListConversations.mockResolvedValue([mockConversation])
+      mockListPlanVersions.mockResolvedValue([])
+      mockLoadMessages.mockRejectedValue(new Error('database is locked'))
+
+      const store = useAgentStore()
+      await store.selectAgent('test-agent-1')
+
+      expect(store.state.currentAgent).toEqual(mockAgent)
+      expect(store.state.messages).toEqual([])
+      expect(store.state.currentConversationId).toBeNull()
+      expect(store.state.error).toBe('database is locked')
     })
   })
 

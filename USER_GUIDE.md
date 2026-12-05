@@ -268,7 +268,7 @@ Use this to move an agent between machines or to keep a copy under version contr
 
 ### Theme and workspace state
 
-The theme persists via local storage. Which agent is open, the current conversation, the plan and the messages all live in the app's session state; the agent data itself lives in the local database.
+The theme persists via local storage. Conversations and their messages are saved to the local database as you chat, and opening an agent reopens its most recent conversation — messages, plan cards and the plan in the plan pane — so quitting the app no longer loses the conversation. A conversation that ends with a plan reopens in plan mode, ready to keep editing; **New Chat** starts a fresh one, and it becomes the one reopened next time. The agent data itself lives in the same local database.
 
 ### Developer additions (present in the repository, not yet in the UI)
 

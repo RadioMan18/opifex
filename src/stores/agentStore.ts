@@ -35,6 +35,7 @@ import {
   ollamaSetApiKey as ipcOllamaSetApiKey,
   createConversation as ipcCreateConversation,
   listConversations as ipcListConversations,
+  loadMessages as ipcLoadMessages,
   saveMessage as ipcSaveMessage,
   savePlanVersion as ipcSavePlanVersion,
   listPlanVersions as ipcListPlanVersions,
@@ -305,8 +306,6 @@ export function useAgentStore() {
       state.currentAgent = await ipcGetAgent(id);
       state.currentPlan = null;
 
-      // Always start fresh — don't load old conversations automatically.
-      // Conversation history can be loaded explicitly if the user chooses a previous conversation.
       state.conversations = await ipcListConversations(id);
       state.currentConversationId = null;
       state.messages = [];
@@ -314,7 +313,44 @@ export function useAgentStore() {
       state.interviewing = true;
       state.buildError = null;
       state.rawStreamingContent = null;
+
+      // Reopen the newest conversation so a relaunch shows the history that was
+      // saved instead of an empty pane. The list is newest first.
+      const newest = state.conversations[0];
+      if (newest) {
+        await openConversation(newest.id);
+      }
     } catch (err: any) {
+      state.error = err?.message || String(err);
+    }
+  }
+
+  async function openConversation(conversationId: string) {
+    try {
+      const saved = await ipcLoadMessages(conversationId);
+      state.currentConversationId = conversationId;
+      state.messages = saved.map(message => ({
+        id: message.id,
+        role: message.role as Message['role'],
+        content: message.content,
+        turnPlanJson: message.turnPlanJson,
+        createdAt: message.createdAt,
+      }));
+      state.buildError = null;
+      state.rawStreamingContent = null;
+
+      // The last turn that carried a plan is the one the plan pane showed, so
+      // reopening the conversation also leaves the interview behind.
+      const restoredPlan = [...state.messages]
+        .reverse()
+        .find(message => message.turnPlanJson)?.turnPlanJson;
+      if (restoredPlan) {
+        state.currentPlan = restoredPlan;
+        state.interviewing = false;
+      }
+    } catch (err: any) {
+      state.messages = [];
+      state.currentConversationId = null;
       state.error = err?.message || String(err);
     }
   }

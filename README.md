@@ -194,13 +194,13 @@ API keys and the default model/provider are stored in the `settings` table. The 
 ## Testing
 
 ```bash
-# Frontend: 59 tests across 9 files (Vitest + happy-dom)
+# Frontend: 61 tests across 9 files (Vitest + happy-dom)
 npx vitest run
 
 # Frontend typecheck and production build
 npm run build
 
-# Rust: 45 tests across the workspace crates, including the Tauri IPC, starter-seed, export→import, rename/duplicate and connector-grant tests
+# Rust: 46 tests across the workspace crates, including the Tauri IPC, starter-seed, export→import, rename/duplicate, connector-grant and conversation-history tests
 cargo test
 ```
 
