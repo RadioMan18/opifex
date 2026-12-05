@@ -95,14 +95,16 @@ pub fn run_v2_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
         );
 
         -- Pinned data (user-pinned node outputs for iterative development)
+        -- Owned by the agent: the canvas graph is session-only, so there is no
+        -- agent_graphs row for a pin to point at.
         CREATE TABLE IF NOT EXISTS pinned_data (
-            graph_id TEXT NOT NULL REFERENCES agent_graphs(id) ON DELETE CASCADE,
+            agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
             node_id TEXT NOT NULL,
             port_id TEXT NOT NULL,
             value_json TEXT NOT NULL,
             source_node_run_id TEXT,
             created_at TEXT NOT NULL DEFAULT (datetime('now')),
-            PRIMARY KEY (graph_id, node_id, port_id)
+            PRIMARY KEY (agent_id, node_id, port_id)
         );
 
         -- Agent grants (capability grants, e.g. network access)
@@ -197,6 +199,7 @@ pub fn run_v2_1_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
     )?;
 
     widen_agent_grant_kinds(conn)?;
+    rename_pinned_data_owner(conn)?;
 
     Ok(())
 }
@@ -232,6 +235,44 @@ fn widen_agent_grant_kinds(conn: &Connection) -> Result<(), rusqlite::Error> {
             SELECT agent_id, kind, value, granted_at FROM agent_grants;
         DROP TABLE agent_grants;
         ALTER TABLE agent_grants_rebuilt RENAME TO agent_grants;
+        COMMIT;
+        "#,
+    )
+}
+
+/// `pinned_data` was created with its owner column named `graph_id`, pointing at
+/// `agent_graphs`, while the commands always wrote the agent id into it. Pins
+/// belong to the agent, so the column is `agent_id`; a database created before
+/// the rename gets its table rebuilt once, copying its rows.
+fn rename_pinned_data_owner(conn: &Connection) -> Result<(), rusqlite::Error> {
+    let table_sql: Option<String> = conn
+        .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='pinned_data'")
+        .and_then(|mut stmt| stmt.query_row([], |row| row.get::<_, Option<String>>(0)))
+        .unwrap_or(None);
+
+    // A missing table means this database predates v2 entirely; the CREATE above
+    // already uses `agent_id`, so there is nothing to rebuild.
+    let needs_rebuild = matches!(table_sql, Some(sql) if sql.contains("graph_id"));
+    if !needs_rebuild {
+        return Ok(());
+    }
+
+    conn.execute_batch(
+        r#"
+        BEGIN;
+        CREATE TABLE pinned_data_rebuilt (
+            agent_id TEXT NOT NULL REFERENCES agents(id) ON DELETE CASCADE,
+            node_id TEXT NOT NULL,
+            port_id TEXT NOT NULL,
+            value_json TEXT NOT NULL,
+            source_node_run_id TEXT,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            PRIMARY KEY (agent_id, node_id, port_id)
+        );
+        INSERT OR REPLACE INTO pinned_data_rebuilt (agent_id, node_id, port_id, value_json, source_node_run_id, created_at)
+            SELECT graph_id, node_id, port_id, value_json, source_node_run_id, created_at FROM pinned_data;
+        DROP TABLE pinned_data;
+        ALTER TABLE pinned_data_rebuilt RENAME TO pinned_data;
         COMMIT;
         "#,
     )
@@ -305,6 +346,78 @@ mod tests {
             columns.contains(&"default_graph_id".to_string()),
             "agents table missing default_graph_id column"
         );
+    }
+
+    /// A database created before the owner column was renamed keeps its pins.
+    #[test]
+    fn test_pinned_data_owner_is_the_agent() {
+        let conn = base_db();
+        conn.execute_batch(
+            r#"
+            -- A pre-rename database already had the graph table the old foreign
+            -- key pointed at, so the fixture builds it too.
+            CREATE TABLE agent_graphs (
+                id TEXT PRIMARY KEY,
+                agent_id TEXT NOT NULL REFERENCES agents(id),
+                name TEXT NOT NULL,
+                schema_version INTEGER NOT NULL,
+                graph_json TEXT NOT NULL,
+                graph_hash TEXT NOT NULL,
+                is_default INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+            );
+            INSERT INTO agent_graphs (id, agent_id, name, schema_version, graph_json, graph_hash)
+                VALUES ('a1', 'a1', 'Triage', 1, '{}', 'hash');
+            CREATE TABLE pinned_data (
+                graph_id TEXT NOT NULL REFERENCES agent_graphs(id) ON DELETE CASCADE,
+                node_id TEXT NOT NULL,
+                port_id TEXT NOT NULL,
+                value_json TEXT NOT NULL,
+                source_node_run_id TEXT,
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                PRIMARY KEY (graph_id, node_id, port_id)
+            );
+            INSERT INTO pinned_data (graph_id, node_id, port_id, value_json, created_at)
+                VALUES ('a1', 'node-1', 'output', '{"answer":42}', '2025-01-01T00:00:00Z');
+            "#,
+        )
+        .unwrap();
+
+        run_v2_migrations(&conn).unwrap();
+
+        let columns: Vec<String> = conn
+            .prepare("PRAGMA table_info(pinned_data)")
+            .unwrap()
+            .query_map([], |row| row.get(1))
+            .unwrap()
+            .map(|r| r.unwrap())
+            .collect();
+        assert!(
+            columns.contains(&"agent_id".to_string()),
+            "columns: {columns:?}"
+        );
+        assert!(
+            !columns.contains(&"graph_id".to_string()),
+            "the old owner column is gone: {columns:?}"
+        );
+
+        let (agent_id, value): (String, String) = conn
+            .query_row(
+                "SELECT agent_id, value_json FROM pinned_data WHERE agent_id = 'a1'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!(agent_id, "a1");
+        assert_eq!(value, r#"{"answer":42}"#);
+
+        // Running again is a no-op, not a second rebuild.
+        run_v2_migrations(&conn).unwrap();
+        let count: i64 = conn
+            .query_row("SELECT count(*) FROM pinned_data", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(count, 1);
     }
 
     #[test]

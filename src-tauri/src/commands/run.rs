@@ -119,7 +119,7 @@ pub async fn pin_agent_data(
     let now = chrono::Utc::now().to_rfc3339();
 
     conn.execute(
-        "INSERT OR REPLACE INTO pinned_data (graph_id, node_id, port_id, value_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+        "INSERT OR REPLACE INTO pinned_data (agent_id, node_id, port_id, value_json, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
         params![
             input.agent_id,
             input.node_id,
@@ -140,7 +140,7 @@ pub async fn unpin_agent_data(
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
 
     conn.execute(
-        "DELETE FROM pinned_data WHERE graph_id = ?1 AND node_id = ?2 AND port_id = ?3",
+        "DELETE FROM pinned_data WHERE agent_id = ?1 AND node_id = ?2 AND port_id = ?3",
         params![input.agent_id, input.node_id, input.port_id],
     ).map_err(|e| e.to_string())?;
 
@@ -155,7 +155,7 @@ pub async fn get_pinned_data(
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
 
     let mut stmt = conn.prepare(
-        "SELECT node_id, port_id, value_json, created_at FROM pinned_data WHERE graph_id = ?1 ORDER BY node_id, port_id"
+        "SELECT node_id, port_id, value_json, created_at FROM pinned_data WHERE agent_id = ?1 ORDER BY node_id, port_id"
     ).map_err(|e| e.to_string())?;
 
     let rows = stmt.query_map(params![input.agent_id], row_to_pinned_data)
@@ -448,8 +448,7 @@ pub async fn list_triggers(
 ///
 /// `value` is the JSON the simulation produced, parsed here so the panel does
 /// not have to unwrap a string. Pins are owned by the agent: the canvas graph is
-/// session-only, so no `agent_graphs` row exists to own them (the owner column
-/// is still named `graph_id` from the schema).
+/// session-only, so no `agent_graphs` row exists to own them.
 #[derive(Serialize)]
 pub struct PinnedDataDto {
     pub node_id: String,
