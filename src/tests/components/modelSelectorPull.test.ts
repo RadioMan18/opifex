@@ -1,11 +1,20 @@
-import { describe, it, expect, vi } from 'vitest';
-import { mount } from '@vue/test-utils';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { mount, type VueWrapper } from '@vue/test-utils';
 import ModelSelector from '@/components/ModelSelector.vue';
+
+// The dialog focuses its input, which only works for elements attached to the
+// document; unmount after each case so the document listener goes with it.
+const mounted: VueWrapper[] = [];
+
+afterEach(() => {
+  for (const wrapper of mounted.splice(0)) wrapper.unmount();
+});
 
 function mountSelector(overrides: { defaultModel?: string } = {}) {
   const onChange = vi.fn();
   const onPull = vi.fn();
   const wrapper = mount(ModelSelector, {
+    attachTo: document.body,
     props: {
       models: [
         {
@@ -21,6 +30,7 @@ function mountSelector(overrides: { defaultModel?: string } = {}) {
       loading: false,
     },
   });
+  mounted.push(wrapper);
   return { wrapper, onChange, onPull };
 }
 
@@ -42,6 +52,8 @@ describe('ModelSelector pull dialog', () => {
     expect(wrapper.find('.modal-overlay').exists()).toBe(true);
     expect(wrapper.find('#pull-model-title').text()).toBe('Pull model');
     expect(promptStub).not.toHaveBeenCalled();
+    // Focus lands in the field, so typing and Enter work without clicking it.
+    expect(document.activeElement).toBe(wrapper.find('#pull-model-name').element);
     delete (window as unknown as { prompt?: typeof promptStub }).prompt;
   });
 
@@ -111,7 +123,6 @@ describe('ModelSelector pull dialog', () => {
     await wrapper.vm.$nextTick();
 
     expect(wrapper.find('.modal-overlay').exists()).toBe(false);
-    wrapper.unmount();
   });
 
   it('routes the Pull entry in the dropdown to the dialog, not to onChange', async () => {

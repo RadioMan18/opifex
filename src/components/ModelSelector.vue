@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, PropType, ref, watch } from 'vue';
+import { nextTick, onBeforeUnmount, PropType, ref, watch } from 'vue';
 import type { OllamaModel } from '@/types/agent';
 
 const PULL_SENTINEL = '__pull__';
@@ -15,11 +15,14 @@ const props = defineProps({
 const showPullDialog = ref(false);
 const pullName = ref('');
 const pullError = ref('');
+const nameInput = ref<HTMLInputElement | null>(null);
 
 function openPullDialog() {
   pullName.value = '';
   pullError.value = '';
   showPullDialog.value = true;
+  // The field is the only thing to do in this dialog, so start the typing there.
+  void nextTick(() => nameInput.value?.focus());
 }
 
 function closePullDialog() {
@@ -116,6 +119,7 @@ function formatSize(bytes: number | null): string {
           <label for="pull-model-name">Model name</label>
           <input
             id="pull-model-name"
+            ref="nameInput"
             v-model="pullName"
             type="text"
             class="form-input"
@@ -203,6 +207,10 @@ function formatSize(bytes: number | null): string {
   animation: pulse 1.5s infinite;
 }
 
+/* The app's spacing, radius and type tokens are declared in App.vue's scoped
+   `:root` block, which never matches `html`, so `var(--space-6)` resolves to
+   nothing. These values are written out with the token as a fallback: correct
+   today, and still themed if the tokens are ever moved somewhere global. */
 .modal-overlay {
   position: fixed;
   inset: 0;
@@ -215,97 +223,99 @@ function formatSize(bytes: number | null): string {
 }
 
 .modal {
-  background: var(--surface-card);
-  padding: var(--space-6);
-  border-radius: var(--radius-lg);
-  min-width: 380px;
+  background: var(--surface-card, #111827);
+  padding: var(--space-6, 1.5rem);
+  border-radius: var(--radius-lg, 12px);
+  /* 380px on a desktop, the viewport minus a margin on a narrow window. */
+  width: min(380px, calc(100vw - 2rem));
   max-width: 520px;
-  box-shadow: var(--shadow-lg);
-  border: 1px solid var(--border);
+  box-shadow: var(--shadow-lg, 0 18px 40px rgba(0, 0, 0, 0.6));
+  border: 1px solid var(--border, #243247);
 }
 
 .modal h3 {
-  margin: 0 0 var(--space-5) 0;
-  font-size: var(--type-lg);
+  margin: 0 0 var(--space-5, 1.25rem) 0;
+  font-size: var(--type-lg, 1.125rem);
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--text-primary, #f3f7ff);
   letter-spacing: -0.01em;
 }
 
 .form-group {
-  margin-bottom: var(--space-4);
+  margin-bottom: var(--space-4, 1rem);
 }
 
 .form-group label {
   display: block;
-  font-size: var(--type-xs);
+  font-size: var(--type-xs, 0.75rem);
   font-weight: 600;
-  color: var(--text-secondary);
-  margin-bottom: var(--space-1);
+  color: var(--text-secondary, #b4c0d2);
+  margin-bottom: var(--space-1, 0.25rem);
   letter-spacing: 0.02em;
 }
 
 .form-input {
   width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  font-size: var(--type-base);
+  box-sizing: border-box;
+  padding: var(--space-3, 0.75rem) var(--space-4, 1rem);
+  border: 1px solid var(--border, #243247);
+  border-radius: var(--radius-md, 8px);
+  font-size: var(--type-base, 1rem);
   font-family: inherit;
-  background: var(--surface-card);
-  color: var(--text-primary);
+  background: var(--surface-card, #111827);
+  color: var(--text-primary, #f3f7ff);
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 
 .form-input:focus {
   outline: none;
-  border-color: var(--border-focus);
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+  border-color: var(--border-focus, #3b82f6);
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.25);
 }
 
 .pull-error {
-  margin: var(--space-2) 0 0;
-  font-size: var(--type-sm);
-  color: var(--danger, #b42318);
+  margin: var(--space-2, 0.5rem) 0 0;
+  font-size: var(--type-sm, 0.875rem);
+  color: var(--danger, #ef4444);
 }
 
 .form-actions {
   display: flex;
   justify-content: flex-end;
-  gap: var(--space-3);
-  margin-top: var(--space-5);
+  gap: var(--space-3, 0.75rem);
+  margin-top: var(--space-5, 1.25rem);
 }
 
 .btn-cancel {
-  padding: var(--space-2) var(--space-5);
-  font-size: var(--type-sm);
-  background: var(--surface-card);
-  color: var(--text-secondary);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
+  padding: var(--space-2, 0.5rem) var(--space-5, 1.25rem);
+  font-size: var(--type-sm, 0.875rem);
+  background: var(--surface-card, #111827);
+  color: var(--text-secondary, #b4c0d2);
+  border: 1px solid var(--border, #243247);
+  border-radius: var(--radius-md, 8px);
   cursor: pointer;
   font-weight: 500;
   transition: all 0.2s;
 }
 
 .btn-cancel:hover {
-  background: var(--surface-hover);
+  background: var(--surface-hover, #1f2937);
 }
 
 .btn-primary {
   padding: 0.72rem 1.15rem;
-  background: var(--primary);
-  color: var(--primary-fg);
-  border: 1px solid var(--primary);
-  border-radius: var(--radius-md);
+  background: var(--primary, #0b63d9);
+  color: var(--primary-fg, #ffffff);
+  border: 1px solid var(--primary, #0b63d9);
+  border-radius: var(--radius-md, 8px);
   cursor: pointer;
   font-weight: 600;
   box-shadow: 0 6px 16px rgba(11, 99, 217, 0.22);
 }
 
 .btn-primary:hover {
-  background: var(--primary-hover);
-  border-color: var(--primary-hover);
+  background: var(--primary-hover, #2563eb);
+  border-color: var(--primary-hover, #2563eb);
 }
 
 @keyframes pulse {
