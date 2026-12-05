@@ -520,17 +520,26 @@ async function startRename(id: string) {
 }
 
 async function handleRenameAgent(id: string, newName: string) {
-  await renameAgent(id, newName);
+  const name = newName.trim();
+  if (!name) {
+    state.error = 'Agent name must not be empty';
+    return;
+  }
+
+  // The store reports a backend refusal in state.error and returns null; keep
+  // the dialog open so the name can be corrected instead of closing silently.
+  const renamed = await renameAgent(id, name);
+  if (!renamed) return;
+
   showRenameDialog.value = false;
   renameId.value = null;
   renameName.value = '';
 }
 
 async function handleDuplicateAgent(id: string) {
-  const newName = prompt('Enter name for the copy:');
-  if (newName) {
-    await duplicateAgent(id, newName);
-  }
+  const newName = prompt('Enter name for the copy:')?.trim();
+  if (!newName) return;
+  await duplicateAgent(id, newName);
 }
 
 async function handleExportAgent(id?: string) {

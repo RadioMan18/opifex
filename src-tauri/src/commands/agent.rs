@@ -250,6 +250,84 @@ pub fn update_agent(
 }
 
 #[tauri::command]
+pub fn rename_agent(state: State<'_, DbState>, id: String, new_name: String) -> Result<Agent, String> {
+    let name = new_name.trim();
+    if name.is_empty() {
+        return Err("Agent name must not be empty".to_string());
+    }
+
+    {
+        let conn = &*state.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let changes = conn
+            .execute(
+                "UPDATE agents SET name = ?1, updated_at = ?2 WHERE id = ?3",
+                params![name, chrono::Utc::now().to_rfc3339(), id],
+            )
+            .map_err(|e| e.to_string())?;
+        if changes == 0 {
+            return Err(format!("Agent not found: {}", id));
+        }
+    }
+
+    get_agent(state, id.clone())?.ok_or_else(|| format!("Agent not found: {}", id))
+}
+
+#[tauri::command]
+pub fn duplicate_agent(
+    state: State<'_, DbState>,
+    id: String,
+    new_name: Option<String>,
+) -> Result<Agent, String> {
+    let source = {
+        let conn = &*state.conn.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, name, description, spec_json, model, is_starter, created_at, updated_at
+                 FROM agents WHERE id = ?1",
+            )
+            .map_err(|e| e.to_string())?;
+        let source: Option<Agent> = stmt
+            .query_row(params![&id], row_to_agent)
+            .optional()
+            .map_err(|e| e.to_string())?;
+        source
+    };
+    let source = source.ok_or_else(|| format!("Agent not found: {}", id))?;
+
+    // A copy always becomes a user agent: it takes a new id and stops being a
+    // starter, so editing it never touches the seeded row.
+    let name = new_name
+        .map(|name| name.trim().to_string())
+        .filter(|name| !name.is_empty())
+        .unwrap_or_else(|| format!("{} copy", source.name));
+
+    let new_id = Uuid::new_v4().to_string();
+    let now = chrono::Utc::now().to_rfc3339();
+    let spec_json = serde_json::to_string(&source.spec_json).map_err(|e| e.to_string())?;
+
+    {
+        let conn = &*state.conn.lock().unwrap_or_else(|e| e.into_inner());
+        conn.execute(
+            "INSERT INTO agents (id, name, description, spec_json, model, is_starter, created_at, updated_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![new_id, name, source.description, spec_json, source.model, 0i32, now, now],
+        )
+        .map_err(|e| e.to_string())?;
+    }
+
+    Ok(Agent {
+        id: new_id,
+        name,
+        description: source.description,
+        spec_json: source.spec_json,
+        model: source.model,
+        is_starter: false,
+        created_at: now.clone(),
+        updated_at: now,
+    })
+}
+
+#[tauri::command]
 pub fn delete_agent(state: State<'_, DbState>, id: String) -> Result<bool, String> {
     let conn = &*state.conn.lock().unwrap_or_else(|e| e.into_inner());
     let changes = conn.execute("DELETE FROM agents WHERE id = ?1", params![id]).map_err(|e| e.to_string())?;
@@ -486,6 +564,144 @@ mod export_import_roundtrip {
         assert_eq!(imported["specJson"], original["specJson"]);
         assert_ne!(imported["id"], original["id"], "import must create a new row");
         assert_eq!(imported["isStarter"], false, "an imported copy is a user agent");
+
+        drop(app);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+}
+
+#[cfg(test)]
+mod row_actions {
+    //! Rename and duplicate over Tauri's IPC layer: the two commands the agent
+    //! library's row buttons call, including the refusals the UI has to show.
+
+    use super::{duplicate_agent, get_agent, rename_agent, seed_starter_rows};
+    use crate::db::{init_db, DbState};
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{
+        get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
+    };
+    use tauri::webview::InvokeRequest;
+
+    fn invoke<W: AsRef<tauri::Webview<MockRuntime>>>(
+        webview: &W,
+        cmd: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        get_ipc_response(
+            webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().expect("invoke url"),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().expect("json body"))
+    }
+
+    fn error_message(err: serde_json::Value) -> String {
+        err.as_str()
+            .map(|message| message.to_string())
+            .unwrap_or_else(|| err.to_string())
+    }
+
+    #[test]
+    fn rename_and_duplicate_through_ipc() {
+        let dir = std::env::temp_dir().join(format!("opifex-rows-{}", uuid::Uuid::new_v4()));
+        let db_path = dir.join("opifex.db");
+        let state = init_db(&db_path).expect("init database");
+        let seeded = seed_starter_rows(&state).expect("seed starters");
+        let starter_id = seeded.first().cloned().expect("a starter agent");
+
+        let app = mock_builder()
+            .manage::<DbState>(state)
+            .invoke_handler(tauri::generate_handler![rename_agent, duplicate_agent, get_agent])
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview");
+
+        // Rename keeps the row, its plan and its starter flag; the name is trimmed.
+        let renamed = invoke(
+            &webview,
+            "rename_agent",
+            serde_json::json!({ "id": starter_id, "newName": "  Support Triage  " }),
+        )
+        .expect("renamed agent");
+        assert_eq!(renamed["id"], starter_id.as_str());
+        assert_eq!(renamed["name"], "Support Triage", "the name arrives trimmed");
+        assert_eq!(renamed["isStarter"], true, "renaming a starter keeps it a starter");
+        let plan = renamed["specJson"].clone();
+
+        // Refusals: a blank name and an unknown id.
+        let blank = invoke(
+            &webview,
+            "rename_agent",
+            serde_json::json!({ "id": starter_id, "newName": "   " }),
+        )
+        .expect_err("a blank name must be refused");
+        assert!(
+            error_message(blank).contains("must not be empty"),
+            "blank rename should explain itself"
+        );
+
+        let unknown = invoke(
+            &webview,
+            "rename_agent",
+            serde_json::json!({ "id": "no-such-agent", "newName": "Ghost" }),
+        )
+        .expect_err("an unknown id must be refused");
+        assert!(error_message(unknown).contains("Agent not found"));
+
+        // Duplicate: new id, derived name, same plan, no longer a starter.
+        let copied = invoke(
+            &webview,
+            "duplicate_agent",
+            serde_json::json!({ "id": starter_id, "newName": null }),
+        )
+        .expect("duplicated agent");
+        assert_ne!(copied["id"], starter_id.as_str(), "the copy gets its own id");
+        assert_eq!(copied["name"], "Support Triage copy");
+        assert_eq!(copied["specJson"], plan, "the copy keeps the plan");
+        assert_eq!(copied["model"], renamed["model"]);
+        assert_eq!(copied["isStarter"], false, "a copy is a user agent");
+
+        let named = invoke(
+            &webview,
+            "duplicate_agent",
+            serde_json::json!({ "id": starter_id, "newName": "Escalations" }),
+        )
+        .expect("duplicated agent with an explicit name");
+        assert_eq!(named["name"], "Escalations");
+        assert_ne!(named["id"], copied["id"]);
+
+        let blank_copy = invoke(
+            &webview,
+            "duplicate_agent",
+            serde_json::json!({ "id": starter_id, "newName": "   " }),
+        )
+        .expect("a blank copy name falls back");
+        assert_eq!(blank_copy["name"], "Support Triage copy");
+
+        let unknown_copy = invoke(
+            &webview,
+            "duplicate_agent",
+            serde_json::json!({ "id": "no-such-agent", "newName": null }),
+        )
+        .expect_err("duplicating an unknown id must be refused");
+        assert!(error_message(unknown_copy).contains("Agent not found"));
+
+        // The row the buttons acted on is untouched.
+        let original = invoke(&webview, "get_agent", serde_json::json!({ "id": starter_id }))
+            .expect("original agent");
+        assert_eq!(original["name"], "Support Triage");
+        assert_eq!(original["specJson"], plan);
+        assert_eq!(original["isStarter"], true);
 
         drop(app);
         std::fs::remove_dir_all(&dir).ok();

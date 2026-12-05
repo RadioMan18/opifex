@@ -9,8 +9,8 @@ mod template;
 
 #[allow(dead_code, unused_imports)]
 pub use agent::{
-    create_agent, delete_agent, export_agent, get_agent, import_agent, list_agents, load_user_agents, seed_starter_agents,
-    seed_starter_rows, update_agent,
+    create_agent, delete_agent, duplicate_agent, export_agent, get_agent, import_agent, list_agents,
+    load_user_agents, rename_agent, seed_starter_agents, seed_starter_rows, update_agent,
 };
 #[allow(dead_code, unused_imports)]
 pub use conversation::{

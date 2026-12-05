@@ -1,6 +1,6 @@
 use crate::commands::{
-    create_agent, delete_agent, export_agent, get_agent, import_agent, list_agents,
-    load_user_agents,
+    create_agent, delete_agent, duplicate_agent, export_agent, get_agent, import_agent, list_agents,
+    load_user_agents, rename_agent,
     ollama_chat, ollama_chat_stream,
     ollama_get_default_model, ollama_list_models, ollama_pull_model, ollama_set_default_model,
     seed_starter_agents, update_agent,
@@ -67,6 +67,8 @@ pub fn run() {
       get_agent,
       list_agents,
       update_agent,
+      rename_agent,
+      duplicate_agent,
       delete_agent,
       export_agent,
       import_agent,

@@ -200,7 +200,7 @@ npx vitest run
 # Frontend typecheck and production build
 npm run build
 
-# Rust: 43 tests across the workspace crates, including the Tauri IPC, starter-seed and export→import tests
+# Rust: 44 tests across the workspace crates, including the Tauri IPC, starter-seed, export→import and rename/duplicate tests
 cargo test
 ```
 
