@@ -310,6 +310,13 @@ pub fn import_agent(state: State<'_, DbState>, agent_json: String) -> Result<Age
 
 #[tauri::command]
 pub fn seed_starter_agents(state: State<'_, DbState>) -> Result<Vec<String>, String> {
+    seed_starter_rows(&state)
+}
+
+/// Insert the embedded starters when the database has none, and return the
+/// starter ids present afterwards. Startup calls this on every launch; the
+/// existing-rows guard is what keeps a relaunch from adding a second set.
+pub fn seed_starter_rows(state: &DbState) -> Result<Vec<String>, String> {
     let conn = &*state.conn.lock().unwrap_or_else(|e| e.into_inner());
 
     let mut stmt = conn.prepare("SELECT id FROM agents WHERE is_starter = 1").map_err(|e| e.to_string())?;
@@ -371,6 +378,43 @@ pub fn seed_starter_agents(state: State<'_, DbState>) -> Result<Vec<String>, Str
     }
 
     Ok(created)
+}
+
+#[cfg(test)]
+mod starter_seed {
+    use super::*;
+    use crate::db::init_db;
+
+    fn starter_count(state: &DbState) -> i64 {
+        let conn = state.conn.lock().unwrap_or_else(|e| e.into_inner());
+        conn.query_row("SELECT COUNT(*) FROM agents WHERE is_starter = 1", [], |row| row.get(0))
+            .expect("count starter agents")
+    }
+
+    #[test]
+    fn seeding_populates_once_and_survives_a_relaunch() {
+        let dir = std::env::temp_dir().join(format!("opifex-seed-{}", Uuid::new_v4()));
+        let db_path = dir.join("opifex.db");
+
+        // First launch: migrations run, then the startup seed.
+        let first_state = init_db(&db_path).expect("init database");
+        let mut first_ids = seed_starter_rows(&first_state).expect("seed starters");
+        assert!(!first_ids.is_empty(), "no starters were seeded");
+        let seeded = starter_count(&first_state);
+        assert_eq!(seeded as usize, first_ids.len());
+        drop(first_state);
+
+        // Relaunch: same file reopened, startup seed runs again.
+        let second_state = init_db(&db_path).expect("reopen database");
+        let mut second_ids = seed_starter_rows(&second_state).expect("seed again");
+        first_ids.sort();
+        second_ids.sort();
+        assert_eq!(second_ids, first_ids, "relaunch seeded a different set");
+        assert_eq!(starter_count(&second_state), seeded, "relaunch duplicated starters");
+
+        drop(second_state);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }
 
 #[tauri::command]

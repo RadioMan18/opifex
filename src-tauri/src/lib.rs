@@ -53,6 +53,12 @@ pub fn run() {
       let data_dir = app_data_dir().expect("Failed to resolve app data directory");
       let db_path = data_dir.join("opifex.db");
       let db_state = init_db(&db_path).expect("Failed to initialize database");
+      // Seed before the window exists, so the first list_agents already has the
+      // starters; the seed's own guard makes a relaunch a no-op rather than a
+      // second set of rows. A bad seed should not stop the app from opening.
+      if let Err(err) = crate::commands::seed_starter_rows(&db_state) {
+        log::error!("Failed to seed starter agents: {err}");
+      }
       app.manage(db_state);
       Ok(())
     })
