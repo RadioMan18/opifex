@@ -64,6 +64,32 @@
         <p v-if="simulationTokens" class="mt-1 text-[10px] text-slate-500">
           Tokens: {{ simulationTokens }}
         </p>
+        <!-- Keep the value this run produced, so it can stand in for a real
+             input on the next one. Pins are keyed by the block's output port. -->
+        <div v-if="simulation && simulationOutput" class="mt-2 flex flex-wrap items-center gap-2">
+          <label :for="`pin-port-${nodeId}`" class="text-[10px] text-slate-400">Pin output</label>
+          <select
+            v-if="pinPorts.length > 0"
+            :id="`pin-port-${nodeId}`"
+            v-model="pinPortId"
+            class="bg-slate-950 border border-slate-600 rounded px-1.5 py-1 text-[10px] text-slate-200 focus:border-indigo-500 focus:outline-none"
+          >
+            <option v-for="port of pinPorts" :key="port.id" :value="port.id">
+              {{ port.name }}
+            </option>
+          </select>
+          <span v-else class="text-[10px] text-slate-500">This block has no output port.</span>
+          <button
+            class="pin-output px-2 py-1 text-[10px] rounded bg-indigo-600 hover:bg-indigo-500 text-white disabled:opacity-40"
+            :disabled="pinning || !agentId || !pinPortId"
+            :title="agentId ? 'Keep this value for the node and port' : 'Open an agent to pin its output'"
+            @click="pinOutput"
+          >
+            {{ pinning ? 'Pinning…' : 'Pin' }}
+          </button>
+          <span v-if="pinMessage" class="text-[10px] text-emerald-400">{{ pinMessage }}</span>
+          <span v-if="pinError" class="text-[10px] text-red-400">{{ pinError }}</span>
+        </div>
       </div>
 
       <!-- Input mapping (Gumloop: mapping happens inside the node, not on edges) -->
@@ -275,12 +301,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import { useGraphStore } from '@/stores/graphStore';
+import { pinAgentData } from '@/services/ipc';
 import type { BlockDefinition } from '@/types/agent';
 
 const store = useGraphStore();
 
 const props = defineProps<{
   nodeId: string | undefined;
+  agentId?: string;
 }>();
 
 const graph = computed(() => store.graph);
@@ -314,6 +342,36 @@ const simulationTokens = computed(() => {
   if (result.tokensOut !== null) parts.push(`${result.tokensOut} out`);
   return parts.join(' · ');
 });
+
+// Pinning: the last simulation's output is stored against the agent and the
+// output port of this block. The canvas graph is session-only, so there is no
+// graph row to own a pin; the agent is the owner.
+const pinPorts = computed(() => node.value?.block.outputs ?? []);
+const pinPortId = ref(pinPorts.value[0]?.id ?? '');
+const pinning = ref(false);
+const pinMessage = ref<string | null>(null);
+const pinError = ref<string | null>(null);
+
+async function pinOutput() {
+  if (!props.agentId || !props.nodeId || !simulation.value || !pinPortId.value) return;
+
+  pinning.value = true;
+  pinMessage.value = null;
+  pinError.value = null;
+  try {
+    await pinAgentData({
+      agent_id: props.agentId,
+      node_id: props.nodeId,
+      port_id: pinPortId.value,
+      value: simulation.value.output ?? null,
+    });
+    pinMessage.value = 'Pinned';
+  } catch (err: any) {
+    pinError.value = err?.message || String(err);
+  } finally {
+    pinning.value = false;
+  }
+}
 
 function simulationStateClass(status: string): string {
   switch (status) {
@@ -351,12 +409,22 @@ watch(
       // Initialize input mappings from node parameters if stored there
       const existing = (newNode.parameters as any)?._inputMappings ?? {};
       inputMappings.value = { ...existing };
+      pinPortId.value = newNode.block.outputs[0]?.id ?? '';
     } else {
       workingValues.value = {};
       inputMappings.value = {};
+      pinPortId.value = '';
     }
+    pinMessage.value = null;
+    pinError.value = null;
   }
 );
+
+// A new simulation is a new value, so the last pin confirmation no longer applies.
+watch(simulation, () => {
+  pinMessage.value = null;
+  pinError.value = null;
+});
 
 function updateParameter(paramId: string, value: unknown) {
   workingValues.value[paramId] = value;

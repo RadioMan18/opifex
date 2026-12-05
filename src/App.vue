@@ -786,7 +786,11 @@ async function setupKeyboardShortcuts() {
           </div>
 
           <div class="inspector-body">
-            <NodeInspector v-if="inspectorTab === 'node'" :nodeId="selectedCanvasNodeId" />
+            <NodeInspector
+              v-if="inspectorTab === 'node'"
+              :nodeId="selectedCanvasNodeId"
+              :agent-id="currentAgent?.id"
+            />
             <AgentToolDrawer
               v-else-if="inspectorTab === 'tools'"
               :nodeId="selectedCanvasNodeId"

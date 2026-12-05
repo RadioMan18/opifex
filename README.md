@@ -194,20 +194,20 @@ API keys and the default model/provider are stored in the `settings` table. The 
 ## Testing
 
 ```bash
-# Frontend: 78 tests across 10 files (Vitest + happy-dom)
+# Frontend: 82 tests across 11 files (Vitest + happy-dom)
 npx vitest run
 
 # Frontend typecheck and production build
 npm run build
 
-# Rust: 46 tests across the workspace crates — 6 of them the app-crate IPC modules
+# Rust: 47 tests across the workspace crates — 7 of them the app-crate IPC modules
 # (simulation_ipc, starter_seed, export_import_roundtrip, row_actions,
-# connector_grants, conversation_history). Each module can also be run alone:
+# connector_grants, conversation_history, pinned_data). Each module can also be run alone:
 #   cargo test --manifest-path src-tauri/Cargo.toml --lib <module>
 cargo test
 ```
 
-Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, the canvas adapter, and the App handlers behind rename, duplicate, export, import and save version (with `ipc.ts` and the Tauri file dialogs mocked). The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
+Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, the canvas adapter, the App handlers behind rename, duplicate, export, import and save version (with `ipc.ts` and the Tauri file dialogs mocked), and the node inspector's pin affordance. The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
 
 ## Current status
 

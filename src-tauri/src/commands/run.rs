@@ -125,8 +125,7 @@ pub async fn pin_agent_data(
             input.node_id,
             input.port_id,
             serde_json::to_string(&input.value).map_err(|e| e.to_string())?,
-            now.clone(),
-            now.clone()
+            now
         ],
     ).map_err(|e| e.to_string())?;
 
@@ -156,21 +155,11 @@ pub async fn get_pinned_data(
     let conn = db.conn.lock().map_err(|e| e.to_string())?;
 
     let mut stmt = conn.prepare(
-        "SELECT node_id, port_id, value_json, created_at FROM pinned_data WHERE graph_id = ?1"
+        "SELECT node_id, port_id, value_json, created_at FROM pinned_data WHERE graph_id = ?1 ORDER BY node_id, port_id"
     ).map_err(|e| e.to_string())?;
 
-    let rows = stmt.query_map(params![input.agent_id], |row| {
-        Ok(PinnedDataDto {
-            id: row.get(0)?,
-            graph_id: input.agent_id.clone(),
-            node_id: row.get(1)?,
-            port_id: row.get(2)?,
-            value_json: serde_json::from_str(&row.get::<_, String>(3)?)
-                .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?,
-            created_at: row.get(4)?,
-            updated_at: row.get(5)?,
-        })
-    }).map_err(|e| e.to_string())?;
+    let rows = stmt.query_map(params![input.agent_id], row_to_pinned_data)
+        .map_err(|e| e.to_string())?;
 
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
@@ -455,15 +444,30 @@ pub async fn list_triggers(
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
+/// One pinned value, as the Pins tab reads it.
+///
+/// `value` is the JSON the simulation produced, parsed here so the panel does
+/// not have to unwrap a string. Pins are owned by the agent: the canvas graph is
+/// session-only, so no `agent_graphs` row exists to own them (the owner column
+/// is still named `graph_id` from the schema).
 #[derive(Serialize)]
 pub struct PinnedDataDto {
-    pub id: String,
-    pub graph_id: String,
     pub node_id: String,
     pub port_id: String,
-    pub value_json: String,
+    pub value: Value,
     pub created_at: String,
-    pub updated_at: String,
+}
+
+fn row_to_pinned_data(row: &rusqlite::Row<'_>) -> rusqlite::Result<PinnedDataDto> {
+    let raw: String = row.get(2)?;
+    Ok(PinnedDataDto {
+        node_id: row.get(0)?,
+        port_id: row.get(1)?,
+        value: serde_json::from_str(&raw).map_err(|e| {
+            rusqlite::Error::FromSqlConversionFailure(2, rusqlite::types::Type::Text, Box::new(e))
+        })?,
+        created_at: row.get(3)?,
+    })
 }
 
 #[allow(dead_code)]
@@ -478,25 +482,7 @@ pub async fn list_pinned_data(
     db: State<'_, DbState>,
     input: ListPinnedDataInput,
 ) -> Result<Vec<PinnedDataDto>, String> {
-    let conn = db.conn.lock().map_err(|e| e.to_string())?;
-
-    let mut stmt = conn.prepare(
-        "SELECT id, graph_id, node_id, port_id, value_json, created_at, updated_at FROM pinned_data WHERE graph_id = ?1"
-    ).map_err(|e| e.to_string())?;
-
-    let rows = stmt.query_map(params![input.agent_id], |row| {
-        Ok(PinnedDataDto {
-            id: row.get(0)?,
-            graph_id: row.get(1)?,
-            node_id: row.get(2)?,
-            port_id: row.get(3)?,
-            value_json: row.get(4)?,
-            created_at: row.get(5)?,
-            updated_at: row.get(6)?,
-        })
-    }).map_err(|e| e.to_string())?;
-
-    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+    get_pinned_data(db, GetPinnedDataInput { agent_id: input.agent_id }).await
 }
 
 // ============================================================================
@@ -1485,5 +1471,130 @@ mod simulation_ipc {
             .filter_map(|issue| issue["code"].as_str())
             .collect();
         assert!(codes.contains(&"NO_TRIGGER"), "codes: {codes:?}");
+    }
+}
+
+#[cfg(test)]
+mod pinned_data {
+    //! Pin, list and unpin through Tauri's IPC layer: the three commands the
+    //! node inspector's pin affordance and the Pins tab call.
+
+    use super::{get_pinned_data, pin_agent_data, unpin_agent_data};
+    use crate::db::{init_db, DbState};
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{
+        get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
+    };
+    use tauri::webview::InvokeRequest;
+
+    fn invoke<W: AsRef<tauri::Webview<MockRuntime>>>(
+        webview: &W,
+        cmd: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        get_ipc_response(
+            webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().expect("invoke url"),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().expect("json body"))
+    }
+
+    #[test]
+    fn pins_persist_node_and_port_values() {
+        let dir = std::env::temp_dir().join(format!("opifex-pins-{}", uuid::Uuid::new_v4()));
+        let db_path = dir.join("opifex.db");
+        let state = init_db(&db_path).expect("init database");
+
+        let app = mock_builder()
+            .manage::<DbState>(state)
+            .invoke_handler(tauri::generate_handler![
+                pin_agent_data,
+                get_pinned_data,
+                unpin_agent_data
+            ])
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview");
+
+        let pin = |node: &str, port: &str, value: serde_json::Value| {
+            invoke(
+                &webview,
+                "pin_agent_data",
+                serde_json::json!({
+                    "input": {
+                        "agent_id": "agent-1",
+                        "node_id": node,
+                        "port_id": port,
+                        "value": value
+                    }
+                }),
+            )
+            .expect("pinned value")
+        };
+
+        pin("node-1", "completion", serde_json::json!({ "answer": 42 }));
+        pin("node-1", "trace", serde_json::json!("done"));
+        // Pinning the same node/port again replaces the stored value.
+        pin("node-1", "completion", serde_json::json!({ "answer": 43 }));
+
+        let pinned = invoke(
+            &webview,
+            "get_pinned_data",
+            serde_json::json!({ "input": { "agent_id": "agent-1" } }),
+        )
+        .expect("listed pins");
+        let rows = pinned.as_array().expect("pin rows");
+        assert_eq!(rows.len(), 2, "one row per node/port: {rows:?}");
+        assert_eq!(rows[0]["node_id"], "node-1");
+        assert_eq!(rows[0]["port_id"], "completion");
+        assert_eq!(
+            rows[0]["value"]["answer"], 43,
+            "the second pin replaced the first"
+        );
+        assert!(rows[0]["created_at"].is_string());
+        assert_eq!(rows[1]["port_id"], "trace");
+        assert_eq!(rows[1]["value"], "done");
+
+        invoke(
+            &webview,
+            "unpin_agent_data",
+            serde_json::json!({
+                "input": { "agent_id": "agent-1", "node_id": "node-1", "port_id": "trace" }
+            }),
+        )
+        .expect("unpinned value");
+        let remaining = invoke(
+            &webview,
+            "get_pinned_data",
+            serde_json::json!({ "input": { "agent_id": "agent-1" } }),
+        )
+        .expect("listed pins after unpin");
+        assert_eq!(
+            remaining.as_array().map(|rows| rows.len()),
+            Some(1),
+            "only the other port is left"
+        );
+
+        // Another agent owns its own pins.
+        let other = invoke(
+            &webview,
+            "get_pinned_data",
+            serde_json::json!({ "input": { "agent_id": "agent-2" } }),
+        )
+        .expect("empty list for another agent");
+        assert_eq!(other.as_array().map(|rows| rows.len()), Some(0));
+
+        drop(app);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
