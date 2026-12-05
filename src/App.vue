@@ -57,6 +57,9 @@ const showImportDialog = ref(false);
 const showRenameDialog = ref(false);
 const renameId = ref<string | null>(null);
 const renameName = ref('');
+const showDuplicateDialog = ref(false);
+const duplicateId = ref<string | null>(null);
+const duplicateName = ref('');
 const showProviderDialog = ref(false);
 const newVersionLabel = ref('');
 const darkMode = ref(localStorage.getItem('opifex-theme') === 'dark');
@@ -536,10 +539,34 @@ async function handleRenameAgent(id: string, newName: string) {
   renameName.value = '';
 }
 
-async function handleDuplicateAgent(id: string) {
-  const newName = prompt('Enter name for the copy:')?.trim();
-  if (!newName) return;
-  await duplicateAgent(id, newName);
+function startDuplicate(id: string) {
+  const source = state.agents.find((row) => row.id === id);
+  duplicateId.value = id;
+  duplicateName.value = source ? `${source.name} copy` : '';
+  showDuplicateDialog.value = true;
+}
+
+function closeDuplicateDialog() {
+  showDuplicateDialog.value = false;
+  duplicateId.value = null;
+  duplicateName.value = '';
+}
+
+async function handleDuplicateAgent() {
+  const id = duplicateId.value;
+  const name = duplicateName.value.trim();
+  if (!id) return;
+  if (!name) {
+    state.error = 'Agent name must not be empty';
+    return;
+  }
+
+  // The store reports a backend refusal in state.error and returns null; keep
+  // the dialog open so the name can be corrected instead of closing silently.
+  const copy = await duplicateAgent(id, name);
+  if (!copy) return;
+
+  closeDuplicateDialog();
 }
 
 async function handleExportAgent(id?: string) {
@@ -812,7 +839,7 @@ async function setupKeyboardShortcuts() {
             @select="handleSelectAgent"
             @create="() => { showCreateDialog = true }"
             @rename="startRename"
-            @duplicate="handleDuplicateAgent"
+            @duplicate="startDuplicate"
             @export="handleExportAgent"
             @delete="handleDeleteAgent"
             @add-template-source="handleAddTemplateSource"
@@ -895,6 +922,24 @@ async function setupKeyboardShortcuts() {
         <div class="form-actions">
           <button class="btn-cancel" @click="showRenameDialog = false">Cancel</button>
           <button class="btn-primary" @click="handleRenameAgent(renameId!, renameName)">Rename</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay" v-if="showDuplicateDialog" @click.self="closeDuplicateDialog">
+      <div class="modal" @click.stop>
+        <h3>Duplicate Agent</h3>
+        <div class="form-group">
+          <label>Name for the copy</label>
+          <input
+            v-model="duplicateName"
+            type="text"
+            class="form-input"
+          />
+        </div>
+        <div class="form-actions">
+          <button class="btn-cancel" @click="closeDuplicateDialog">Cancel</button>
+          <button class="btn-primary" @click="handleDuplicateAgent">Duplicate</button>
         </div>
       </div>
     </div>
