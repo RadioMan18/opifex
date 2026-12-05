@@ -79,6 +79,14 @@ pub struct ConnectorGrantDto {
     pub granted_at: String,
 }
 
+/// Verdict for one tool on one connector: mirrors the `{ allowed, requires_approval }`
+/// shape `services/ipc.ts` reads, so the UI never has to unpack a tuple.
+#[derive(Serialize)]
+pub struct ToolApprovalDto {
+    pub allowed: bool,
+    pub requires_approval: bool,
+}
+
 #[allow(dead_code)]
 fn connector_to_dto(c: &ConnectorBlock) -> ConnectorBlockDto {
     ConnectorBlockDto {
@@ -379,7 +387,7 @@ pub async fn check_tool_approval(
     connector_id: String,
     preset: String,
     overrides: Option<Vec<ToolOverride>>,
-) -> Result<(bool, bool), String> {
+) -> Result<ToolApprovalDto, String> {
     let preset_mode: ToolApprovalMode = serde_json::from_str(&format!("\"{}\"", preset))
         .map_err(|e| e.to_string())?;
 
@@ -389,5 +397,181 @@ pub async fn check_tool_approval(
         overrides: overrides.unwrap_or_default(),
     };
 
-    Ok(config.check_tool(&tool_id))
+    let (allowed, requires_approval) = config.check_tool(&tool_id);
+    Ok(ToolApprovalDto { allowed, requires_approval })
+}
+
+#[cfg(test)]
+mod connector_grants {
+    //! The connector lifecycle the inspector drives: create, grant to an agent,
+    //! ask the approval gate, revoke — over Tauri's IPC layer and a real database.
+
+    use super::{
+        check_tool_approval, create_connector, grant_connector, list_connector_grants,
+        revoke_connector,
+    };
+    use crate::commands::agent::seed_starter_rows;
+    use crate::db::{init_db, DbState};
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{
+        get_ipc_response, mock_builder, mock_context, noop_assets, MockRuntime, INVOKE_KEY,
+    };
+    use tauri::webview::InvokeRequest;
+
+    fn invoke<W: AsRef<tauri::Webview<MockRuntime>>>(
+        webview: &W,
+        cmd: &str,
+        args: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        get_ipc_response(
+            webview,
+            InvokeRequest {
+                cmd: cmd.into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().expect("invoke url"),
+                body: InvokeBody::Json(args),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().expect("json body"))
+    }
+
+    #[test]
+    fn connector_lifecycle_and_approval_over_ipc() {
+        let dir = std::env::temp_dir().join(format!("opifex-conn-{}", uuid::Uuid::new_v4()));
+        let db_path = dir.join("opifex.db");
+        let state = init_db(&db_path).expect("init database");
+        let agent_id = seed_starter_rows(&state)
+            .expect("seed starters")
+            .into_iter()
+            .next()
+            .expect("a starter agent to grant");
+
+        let app = mock_builder()
+            .manage::<DbState>(state)
+            .invoke_handler(tauri::generate_handler![
+                create_connector,
+                grant_connector,
+                list_connector_grants,
+                check_tool_approval,
+                revoke_connector
+            ])
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview");
+
+        // Create with the exact kebab-case strings the inspector sends.
+        let created = invoke(
+            &webview,
+            "create_connector",
+            serde_json::json!({ "input": {
+                "name": "Gmail",
+                "category": "Email",
+                "account_selection": "personal-default",
+                "tool_management": {
+                    "connector_id": "",
+                    "preset": "ask-for-writes-deletes",
+                    "overrides": [],
+                },
+            }}),
+        )
+        .expect("created connector");
+        assert_eq!(created["account_selection"], "personal-default");
+        assert_eq!(created["tool_management"]["preset"], "ask-for-writes-deletes");
+        let connector_id = created["id"].as_str().expect("connector id").to_string();
+
+        // Grant it to the agent, then read the grant back.
+        let grant = invoke(
+            &webview,
+            "grant_connector",
+            serde_json::json!({ "input": { "agent_id": agent_id, "connector_id": connector_id } }),
+        )
+        .expect("granted connector");
+        assert_eq!(grant["connector_id"], connector_id.as_str());
+
+        let grants = invoke(
+            &webview,
+            "list_connector_grants",
+            serde_json::json!({ "input": { "agent_id": agent_id } }),
+        )
+        .expect("listed grants");
+        assert_eq!(grants.as_array().map(|rows| rows.len()), Some(1));
+
+        // A write tool needs approval, a read tool runs, and an override wins over the preset.
+        let write = invoke(
+            &webview,
+            "check_tool_approval",
+            serde_json::json!({
+                "toolId": "gmail.send_email",
+                "connectorId": connector_id,
+                "preset": "ask-for-writes-deletes",
+            }),
+        )
+        .expect("write verdict");
+        assert_eq!(write["allowed"], false);
+        assert_eq!(write["requires_approval"], true);
+
+        let read = invoke(
+            &webview,
+            "check_tool_approval",
+            serde_json::json!({
+                "toolId": "gmail.list_messages",
+                "connectorId": connector_id,
+                "preset": "ask-for-writes-deletes",
+            }),
+        )
+        .expect("read verdict");
+        assert_eq!(read["allowed"], true);
+        assert_eq!(read["requires_approval"], false);
+
+        let overridden = invoke(
+            &webview,
+            "check_tool_approval",
+            serde_json::json!({
+                "toolId": "gmail.send_email",
+                "connectorId": connector_id,
+                "preset": "ask-for-writes-deletes",
+                "overrides": [{ "tool_id": "gmail.send_email", "mode": "allow" }],
+            }),
+        )
+        .expect("override verdict");
+        assert_eq!(overridden["allowed"], true, "an allow override beats the preset");
+        assert_eq!(overridden["requires_approval"], false);
+
+        let unknown = invoke(
+            &webview,
+            "check_tool_approval",
+            serde_json::json!({
+                "toolId": "gmail.send_email",
+                "connectorId": connector_id,
+                "preset": "not-a-preset",
+            }),
+        )
+        .expect_err("an unknown preset must be refused");
+        assert!(unknown.is_string() || unknown.is_object(), "the refusal carries a message");
+
+        // Revoke removes the grant and leaves the connector in place.
+        let revoked = invoke(
+            &webview,
+            "revoke_connector",
+            serde_json::json!({ "input": { "agent_id": agent_id, "connector_id": connector_id } }),
+        )
+        .expect("revoked connector");
+        assert_eq!(revoked, serde_json::json!(true));
+
+        let after = invoke(
+            &webview,
+            "list_connector_grants",
+            serde_json::json!({ "input": { "agent_id": agent_id } }),
+        )
+        .expect("listed grants after revoke");
+        assert_eq!(after.as_array().map(|rows| rows.len()), Some(0));
+
+        drop(app);
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

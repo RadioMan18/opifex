@@ -848,14 +848,16 @@ fn test_connector_grant() {
 
 /// Account selection for connector blocks.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum AccountSelection {
     PersonalDefault,
-    SpecificAccount(String),
+    SpecificAccount,
     TeamDefault,
 }
 
 /// Tool Management approval preset modes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum ToolApprovalMode {
     AlwaysAllow,
     AskEachTime,
@@ -872,6 +874,7 @@ pub struct ToolOverride {
 
 /// Override mode for a specific tool (simpler than preset modes).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ToolOverrideMode {
     Allow,
     Ask,

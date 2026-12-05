@@ -16,6 +16,7 @@ import PinPanel from '@/components/PinPanel.vue';
 import SkillEditor from '@/components/inspector/SkillEditor.vue';
 import KnowledgeSourceEditor from '@/components/inspector/KnowledgeSourceEditor.vue';
 import TriggerEditor from '@/components/inspector/TriggerEditor.vue';
+import ConnectorManager from '@/components/inspector/ConnectorManager.vue';
 import RunControl from '@/components/RunControl.vue';
 import { writeFile as ipcWriteFile, isDesktopShell } from '@/services/ipc';
 import type { AgentPlan, InstalledTemplate, TemplateSource, BlockDefinition } from '@/types/agent';
@@ -250,10 +251,11 @@ const selectedCanvasNodeId = computed(() => graphStore.selectedNodeId ?? undefin
 // One rail, one place to look: the canvas owns the workspace, and everything
 // that configures a node or an agent lives in a tab here instead of stacking
 // panels underneath the canvas.
-type InspectorTab = 'node' | 'tools' | 'pins' | 'skills' | 'knowledge' | 'triggers';
+type InspectorTab = 'node' | 'tools' | 'connectors' | 'pins' | 'skills' | 'knowledge' | 'triggers';
 const inspectorTabs: Array<{ id: InspectorTab; label: string }> = [
   { id: 'node', label: 'Node' },
   { id: 'tools', label: 'Tools' },
+  { id: 'connectors', label: 'Connectors' },
   { id: 'pins', label: 'Pins' },
   { id: 'skills', label: 'Skills' },
   { id: 'knowledge', label: 'Knowledge' },
@@ -788,6 +790,10 @@ async function setupKeyboardShortcuts() {
             <AgentToolDrawer
               v-else-if="inspectorTab === 'tools'"
               :nodeId="selectedCanvasNodeId"
+            />
+            <ConnectorManager
+              v-else-if="inspectorTab === 'connectors'"
+              :agent-id="currentAgent?.id"
             />
             <PinPanel
               v-else-if="inspectorTab === 'pins'"

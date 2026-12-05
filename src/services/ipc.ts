@@ -308,11 +308,11 @@ export async function createConnector(input: CreateConnectorInput): Promise<Conn
 }
 
 export async function getConnector(id: string): Promise<ConnectorBlock | null> {
-  return invoke('get_connector', { id });
+  return invoke('get_connector', { input: { id } });
 }
 
 export async function listConnectors(category?: string): Promise<ConnectorBlock[]> {
-  return invoke('list_connectors', { category });
+  return invoke('list_connectors', { input: { category: category ?? null } });
 }
 
 export async function updateConnector(input: UpdateConnectorInput): Promise<ConnectorBlock> {
@@ -320,7 +320,7 @@ export async function updateConnector(input: UpdateConnectorInput): Promise<Conn
 }
 
 export async function deleteConnector(id: string): Promise<boolean> {
-  return invoke('delete_connector', { id });
+  return invoke('delete_connector', { input: { id } });
 }
 
 export async function grantConnector(input: GrantConnectorInput): Promise<ConnectorGrant> {
@@ -328,22 +328,22 @@ export async function grantConnector(input: GrantConnectorInput): Promise<Connec
 }
 
 export async function revokeConnector(agentId: string, connectorId: string): Promise<boolean> {
-  return invoke('revoke_connector', { agent_id: agentId, connector_id: connectorId });
+  return invoke('revoke_connector', { input: { agent_id: agentId, connector_id: connectorId } });
 }
 
 export async function listConnectorGrants(agentId: string): Promise<ConnectorGrant[]> {
-  return invoke('list_connector_grants', { agent_id: agentId });
+  return invoke('list_connector_grants', { input: { agent_id: agentId } });
 }
 
 export async function checkToolApproval(
   toolId: string,
   connectorId: string,
   preset: string,
-  overrides?: { toolId: string; mode: 'allow' | 'ask' | 'deny' }[],
+  overrides?: { tool_id: string; mode: 'allow' | 'ask' | 'deny' }[],
 ): Promise<{ allowed: boolean; requiresApproval: boolean }> {
   const result = await invoke<{ allowed: boolean; requires_approval: boolean }>(
     'check_tool_approval',
-    { tool_id: toolId, connector_id: connectorId, preset, overrides },
+    { toolId, connectorId, preset, overrides },
   );
   return { allowed: result.allowed, requiresApproval: result.requires_approval };
 }
