@@ -371,6 +371,40 @@ describe('App agent actions', () => {
     });
   });
 
+  // D10 in the QA plan: the file export writes is the file import reads. Both
+  // halves passed on their own while the hand-off between them was broken, so
+  // the round trip is asserted end to end here rather than on either side alone.
+  describe('export then import', () => {
+    it('imports the exact file the export wrote', async () => {
+      const document = JSON.stringify({
+        name: 'Support Triage',
+        model: 'llama3.2',
+        specJson: { goal: 'Triage tickets', steps: [{ title: 'Collect' }] },
+      });
+      mockExportAgent.mockResolvedValue(document);
+      mockSaveDialog.mockResolvedValue('C:/tmp/Support Triage.json');
+      const app = mountApp();
+      await switchToOppy(app);
+
+      app.findComponent(AgentLibrary).vm.$emit('export', 'agent-1');
+      await flushPromises();
+
+      const written = mockWriteFile.mock.calls.at(-1)?.[1];
+      expect(written).toBe(document);
+
+      mockOpenDialog.mockResolvedValue('C:/tmp/Support Triage.json');
+      mockReadFile.mockResolvedValue(jsonBytes(String(written)));
+      mockImportAgent.mockResolvedValue({ ...agent, id: 'agent-2' });
+      await openImportDialog(app);
+      await app.find('.modal .btn-primary').trigger('click');
+      await flushPromises();
+
+      expect(mockImportAgent).toHaveBeenCalledWith(document);
+      expect(mockGetAgent).toHaveBeenCalledWith('agent-2');
+      expect(app.find('.modal').exists()).toBe(false);
+    });
+  });
+
   describe('save version', () => {
     beforeEach(() => {
       const store = useAgentStore();
