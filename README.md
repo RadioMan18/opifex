@@ -197,7 +197,7 @@ API keys and the default model/provider are stored in the `settings` table. The 
 # Backend wiring: every #[tauri::command] is registered in generate_handler!, once
 npm run check:commands
 
-# Frontend: 93 tests across 13 files (Vitest + happy-dom)
+# Frontend: 94 tests across 13 files (Vitest + happy-dom)
 npx vitest run
 
 # Frontend typecheck and production build
@@ -212,7 +212,7 @@ cargo test
 
 `npm run check:commands` reads `src-tauri/src` and `lib.rs` and fails, naming the file and line, when a `#[tauri::command]` is defined but absent from `generate_handler!`, when a registered name has no definition, or when one is registered twice. A command missing from that list still compiles, so without this check a stub nothing can call looks exactly like a feature.
 
-Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, the canvas adapter, the App handlers behind rename, duplicate, export, import and save version (with `ipc.ts` and the Tauri file dialogs mocked), the node inspector's pin affordance, the model selector's Pull dialog (open, cancel, Escape, blank-name refusal, trimmed name, and the dropdown's Pull entry opening the same dialog instead of being saved as a model name), the export→import round trip (the document export writes is handed to import unchanged and reaches the backend byte for byte), and the agent library's split between the Starters and Your Agents sections. The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
+Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, the canvas adapter, the App handlers behind rename, duplicate, export, import and save version (with `ipc.ts` and the Tauri file dialogs mocked), the node inspector's pin affordance, the model selector's Pull dialog (open, cancel, Escape, blank-name refusal, trimmed name, and the dropdown's Pull entry opening the same dialog instead of being saved as a model name), the export→import round trip (the document export writes is handed to import unchanged and reaches the backend byte for byte), the agent library's split between the Starters and Your Agents sections, and Save Version's contract (stored first, file copy optional, a failed save never offering the copy). The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
 
 ## Current status
 

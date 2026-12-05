@@ -132,7 +132,8 @@ The canvas is painted from the engine's own per-block results: each card carries
 
 ### Step 10 — Save and export your work
 
-- **Oppy plan versions:** in Oppy mode, the plan pane has a version bar. Name a version and **Save Version** to snapshot the plan; saved versions can be restored, and two versions can be compared side by side. Saving a version also offers to download the plan as JSON.
+- **Oppy plan versions:** in Oppy mode, the plan pane has a version bar. Name a version and **Save Version** to snapshot the plan; saved versions can be restored, and two versions can be compared side by side.
+  **Save Version stores the version in the database first; the JSON file is an optional copy offered afterwards.** If the version cannot be stored, no file dialog appears. Cancelling the file dialog keeps the version saved — nothing is lost. If the copy cannot be written, the message says the version was saved but the copy failed, so you never have to guess whether the history entry survived.
 - **Export an agent:** **Export** on an agent row downloads the agent's JSON. **⋯ → Import Agent** reads such a file back in.
 - **Canvas graphs:** not saved yet, and **Export** covers an agent's stored plan rather than the canvas graph (see [Known limits](#known-limits)). Before you close the app, copy out anything on the canvas you want to keep.
 

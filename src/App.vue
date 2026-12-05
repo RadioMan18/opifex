@@ -597,37 +597,45 @@ async function handleExportAgent(id?: string) {
   }
 }
 
+/**
+ * The stored version is the product: it is written to the database first, and the
+ * JSON file is an optional copy offered afterwards. If the stored save fails there
+ * is nothing to copy, so the dialog is never shown; cancelling the file dialog
+ * leaves the version saved, and a failed copy says the version survived so the two
+ * outcomes are not confused.
+ */
 async function handleSaveVersion() {
+  if (!currentAgent.value || !currentPlan.value) return;
+
   const label = newVersionLabel.value.trim() || undefined;
-  await savePlanVersion(label);
+  const saved = await savePlanVersion(label);
+  if (!saved) return; // the store put the reason in state.error
+
   newVersionLabel.value = '';
 
-  if (currentAgent.value && currentPlan.value) {
-    const planExport = {
-      agentId: currentAgent.value.id,
-      agentName: currentAgent.value.name,
-      label: label || 'Untitled version',
-      plan: currentPlan.value,
-      exportedAt: new Date().toISOString(),
-    };
-    const json = JSON.stringify(planExport, null, 2);
-    const defaultName = `${currentAgent.value.name || 'agent'}-plan.json`;
-    const filePath = await tauriSaveDialog({
-      defaultPath: defaultName,
-      filters: [{ name: 'JSON', extensions: ['json'] }],
-    });
-    if (filePath) {
-      try {
-        await ipcWriteFile(filePath, json);
-      } catch (err: any) {
-        state.error = err?.message || String(err);
-      }
+  const planExport = {
+    agentId: currentAgent.value.id,
+    agentName: currentAgent.value.name,
+    label: saved.label || 'Untitled version',
+    plan: currentPlan.value,
+    exportedAt: new Date().toISOString(),
+  };
+  const json = JSON.stringify(planExport, null, 2);
+  const defaultName = `${currentAgent.value.name || 'agent'}-plan.json`;
+  const filePath = await tauriSaveDialog({
+    defaultPath: defaultName,
+    filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (filePath) {
+    try {
+      await ipcWriteFile(filePath, json);
+    } catch (err: any) {
+      const reason = err?.message || String(err);
+      state.error = `Version "${planExport.label}" was saved, but the file copy failed: ${reason}`;
     }
   }
 
-  if (currentAgent.value) {
-    await loadPlanVersions(currentAgent.value.id);
-  }
+  await loadPlanVersions(currentAgent.value.id);
 }
 
 async function handleRestoreVersion(versionId: string) {

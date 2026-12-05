@@ -459,8 +459,26 @@ describe('App agent actions', () => {
       await flushPromises();
 
       expect(mockSavePlanVersion).toHaveBeenCalled();
+      // The version is safe; the message must not read like the save failed.
+      expect(errorBanner(app)).toContain('was saved');
+      expect(errorBanner(app)).toContain('file copy failed');
       expect(errorBanner(app)).toContain('Access is denied');
       expect(mockListPlanVersions).toHaveBeenCalledWith('agent-1');
+    });
+
+    it('offers no file copy when the version cannot be stored', async () => {
+      mockSavePlanVersion.mockRejectedValue(new Error('database is locked'));
+      const app = mountApp();
+      await switchToOppy(app);
+
+      app.findComponent(PlanPane).vm.$emit('save-version');
+      await flushPromises();
+
+      expect(mockSavePlanVersion).toHaveBeenCalled();
+      expect(mockSaveDialog).not.toHaveBeenCalled();
+      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(errorBanner(app)).toContain('database is locked');
+      expect(mockListPlanVersions).not.toHaveBeenCalled();
     });
   });
 });
