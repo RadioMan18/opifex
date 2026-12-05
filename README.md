@@ -137,7 +137,12 @@ cd opifex
 npm install
 ```
 
-On Linux, Tauri also needs its system webkit/GTK packages installed as described in the [Tauri prerequisites](https://tauri.app/start/prerequisites/).
+On Linux, Tauri builds against system WebKitGTK, GTK 3, libsoup 3 and OpenSSL libraries that neither `npm install` nor `cargo` fetches, and `tauri-build` needs the bundled icons as RGBA PNGs. `scripts/setup-linux-dev.sh` checks all of it in one pass, names what is missing and prints the package command for the distribution it finds (or installs it with `--install`):
+
+```bash
+scripts/setup-linux-dev.sh
+sudo scripts/setup-linux-dev.sh --install
+```
 
 ## Running Opifex
 
@@ -209,6 +214,11 @@ npm run build
 #   cargo test --manifest-path src-tauri/Cargo.toml --lib <module>
 cargo test
 ```
+
+On Linux, run `scripts/setup-linux-dev.sh` before any of the Rust commands above. The app crate links
+WebKitGTK, GTK 3, libsoup 3 and OpenSSL through `-sys` crates and `tauri-build` embeds the icons, so
+without those packages and RGBA PNGs the test binary does not build at all; the script checks both
+and exits non-zero, which is how the Rust gates become reproducible on a clean machine.
 
 `npm run check:commands` reads `src-tauri/src` and `lib.rs` and fails, naming the file and line, when a `#[tauri::command]` is defined but absent from `generate_handler!`, when a registered name has no definition, or when one is registered twice. A command missing from that list still compiles, so without this check a stub nothing can call looks exactly like a feature.
 
