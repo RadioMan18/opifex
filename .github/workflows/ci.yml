@@ -39,3 +39,6 @@ jobs:
 
       - name: Run frontend tests
         run: npx vitest run
+
+      - name: Check command wiring
+        run: npm run check:commands

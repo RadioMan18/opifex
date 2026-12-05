@@ -28,7 +28,8 @@
     "build": "vue-tsc --noEmit && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "generate-icons": "node scripts/generate-icons.js --tauri"
+    "generate-icons": "node scripts/generate-icons.js --tauri",
+    "check:commands": "node scripts/check-commands.js"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.12.4",

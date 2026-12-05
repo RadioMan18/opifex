@@ -194,6 +194,9 @@ API keys and the default model/provider are stored in the `settings` table. The 
 ## Testing
 
 ```bash
+# Backend wiring: every #[tauri::command] is registered in generate_handler!, once
+npm run check:commands
+
 # Frontend: 81 tests across 11 files (Vitest + happy-dom)
 npx vitest run
 
@@ -206,6 +209,8 @@ npm run build
 #   cargo test --manifest-path src-tauri/Cargo.toml --lib <module>
 cargo test
 ```
+
+`npm run check:commands` reads `src-tauri/src` and `lib.rs` and fails, naming the file and line, when a `#[tauri::command]` is defined but absent from `generate_handler!`, when a registered name has no definition, or when one is registered twice. A command missing from that list still compiles, so without this check a stub nothing can call looks exactly like a feature.
 
 Frontend tests cover the canvas layout algorithm, the run-trace derivation, run-state rendering, the graph and agent stores, the canvas adapter, the App handlers behind rename, duplicate, export, import and save version (with `ipc.ts` and the Tauri file dialogs mocked), and the node inspector's pin affordance. The Rust crates carry their own unit tests, including validator conformance cases and exporter tests.
 
