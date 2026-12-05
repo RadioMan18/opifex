@@ -39,6 +39,33 @@
         </p>
       </div>
 
+      <!-- What the last simulation did with this block -->
+      <div v-if="simulation" class="p-3 rounded bg-slate-800/50 border border-slate-700/50">
+        <div class="flex items-center justify-between mb-2">
+          <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider">
+            Last simulation
+          </h4>
+          <span
+            :class="['text-[10px] font-mono px-1.5 py-0.5 rounded', simulationStateClass(simulation.status)]"
+          >
+            {{ simulation.status }}
+          </span>
+        </div>
+        <p v-if="simulation.error" class="text-[10px] text-red-400 break-words">
+          {{ simulation.error }}
+        </p>
+        <pre
+          v-if="simulationOutput"
+          class="mt-2 max-h-40 overflow-auto rounded bg-black/60 p-2 text-[10px] font-mono text-slate-300 whitespace-pre-wrap break-words"
+        >{{ simulationOutput }}</pre>
+        <p v-else-if="!simulation.error" class="text-[10px] text-slate-500">
+          This block returned no output.
+        </p>
+        <p v-if="simulationTokens" class="mt-1 text-[10px] text-slate-500">
+          Tokens: {{ simulationTokens }}
+        </p>
+      </div>
+
       <!-- Input mapping (Gumloop: mapping happens inside the node, not on edges) -->
       <div v-if="node.block.inputs.length > 0">
         <h4 class="text-xs font-bold text-slate-400 uppercase tracking-wider mb-3">
@@ -267,6 +294,35 @@ const node = computed(() => {
   if (!block) return null;
   return { ...n, block } as { id: string; blockId: string; blockVersion: number; position: { x: number; y: number }; parameters: Record<string, unknown>; subGraph?: any; isCollapsed: boolean; block: BlockDefinition };
 });
+
+// Result of the last simulation for this node, if the run reached it.
+const simulation = computed(() =>
+  props.nodeId ? store.runNodeResults[props.nodeId] ?? null : null
+);
+
+const simulationOutput = computed(() => {
+  const output = simulation.value?.output;
+  if (output === null || output === undefined) return '';
+  return typeof output === 'string' ? output : JSON.stringify(output, null, 2);
+});
+
+const simulationTokens = computed(() => {
+  const result = simulation.value;
+  if (!result) return '';
+  const parts: string[] = [];
+  if (result.tokensIn !== null) parts.push(`${result.tokensIn} in`);
+  if (result.tokensOut !== null) parts.push(`${result.tokensOut} out`);
+  return parts.join(' · ');
+});
+
+function simulationStateClass(status: string): string {
+  switch (status) {
+    case 'succeeded': return 'bg-green-500/20 text-green-400';
+    case 'failed': return 'bg-red-500/20 text-red-400';
+    case 'running': return 'bg-blue-500/20 text-blue-400';
+    default: return 'bg-slate-700 text-slate-300';
+  }
+}
 
 // Input mapping: input port id -> "sourceNodeId:sourcePortId"
 const inputMappings = ref<Record<string, string>>({});

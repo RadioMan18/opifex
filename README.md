@@ -51,8 +51,8 @@ The app is local-first. Agents, conversations, plans and settings live in a SQLi
 
 ### Runs
 
-- **Run Control bar** under the canvas: run, cancel, status chip (Idle, Running, Succeeded, Failed, Cancelled), success and error banners, and a summary with **Clear**.
-- **Run painting** — nodes are badged and bordered by state (succeeded, failed, skipped), edges are recoloured along the executed path, and every connection carries a direction arrowhead.
+- **Run Control bar** under the canvas: **Run simulation** validates the canvas graph with the Rust validator and then walks it through the execution engine in mock mode. Validation errors are listed and block the run; a status chip (Idle, Running, Succeeded, Failed, Cancelled) and a summary with **Clear** follow the run.
+- **Run painting** — nodes are badged and bordered by state (succeeded, failed, skipped), edges are recoloured along the executed path, and every connection carries a direction arrowhead. The selected node's simulated status, output and error show in the **Node** tab.
 - **Pins** — inspect values pinned to `node:port` pairs and unpin them.
 
 ### Agents and content
@@ -106,7 +106,7 @@ src/
     canvas/               AgentNode, ConnectorNode, GroupNode, StepEdge, shared card CSS
     inspector/            Tools, Skills, Knowledge, Triggers, Connectors panels
   stores/                 graphStore (graph, history, run paint, groups), agentStore
-  services/               ipc.ts (Tauri commands), canvasLayout, runTrace, canvasAdapter
+  services/               ipc.ts (Tauri commands), canvasLayout, simulation, canvasAdapter
   types/agent.ts          block, graph, plan, connector, run and template types
 ```
 
@@ -170,7 +170,7 @@ The full walkthrough is in **[USER_GUIDE.md](USER_GUIDE.md)**. In short:
 5. Select a block and configure it in the **Node** tab — input mapping first, then parameters.
 6. Wire outputs to inputs; use the **Tools** tab to hand tool blocks to an agent.
 7. Run **Auto layout** or arrange by hand.
-8. Press **Run Agent** in the Run Control bar and read the painted result.
+8. Press **Run simulation** in the Run Control bar, fix whatever validation reports, and read the painted result.
 9. Save a plan version or export the agent as JSON.
 
 ## Data & storage
@@ -200,7 +200,7 @@ npx vitest run
 # Frontend typecheck and production build
 npm run build
 
-# Rust: 32 tests across the workspace crates
+# Rust: 41 tests across the workspace crates, including the Tauri IPC test
 cargo test
 ```
 
@@ -214,16 +214,16 @@ Opifex is under active development toward a fully persistent block studio. What 
 
 - Agent library, starters, cloning, export/import, plan versions and the Oppy chat wizard.
 - The canvas as a design surface: blocks, connections, parameters, undo/redo, search, auto layout, grouping, disabling, zoom/fit/snap and expand/collapse.
-- Run Control with mock-mode execution, run painting, and pinned-data inspection.
+- Run Control: validation plus a simulated run of the canvas graph, painted onto the cards and wires, with per-block output in the Node tab.
 - Ollama listing/pulling and streamed chat, with BYOK keys for OpenAI and Anthropic.
 - Light/dark themes and the two-workspace shell.
 
 **Not wired yet**
 
 - **Canvas graphs are not persisted.** The graph lives in a Pinia store for the session; there is no save/load command and it is not attached to the selected agent, even though `agent_graphs` and `graph_snapshots` tables exist. Closing the app loses the graph, its undo history, groups and disabled flags.
-- **Runs are mock-only and expect a graph.** Run Control always requests mock mode, and the backend parses the agent's `spec_json` as an agent graph — so agents built through Oppy (which store a plan) fail to parse instead of executing. Live node execution and per-node run records are not surfaced to the UI.
-- **Graph validation is not reachable from the UI.** The validator (missing/multiple triggers, cycles, dangling edges, type mismatches, unknown ports, unconnected required inputs) and the client-side check exist and are tested, but nothing calls them, so error styling stays dormant.
-- **A disabled block is not skipped by the engine** — the flag is canvas state only.
+- **Runs are simulations, not executions.** Run Control sends the in-memory canvas graph to the engine in mock mode, so every block runtime returns a placeholder instead of calling a model or a tool, and the run is not written to `runs`/`node_runs`. The `run_agent_graph` command, which loads an agent's stored `spec_json`, still exists in the backend but the UI no longer calls it.
+- **Validation runs only when you press Run simulation.** The validator (missing/multiple triggers, cycles, dangling edges, type mismatches, unknown ports, unconnected required inputs) is wired to that button and its errors also mark the named cards, but nothing validates as you edit or before saving. The store's client-side check is unused.
+- **Disabled blocks are honoured by simulation only** — the flag is canvas state, applied when the graph is sent for a run and lost on restart.
 - **The agent attachment tables are new and untested end to end.** `skills`, `knowledge_sources` and `triggers` now exist and match their commands column for column, and connector grants pass their constraint, but nothing exercises the round trip through the desktop app yet.
 - Pins can be listed and removed but not created from the UI; provider selection has a stored setting but no control in the top bar.
 - Connectors, subagents, abilities, channels, evaluations, reflections, artifacts, instruction changes, setup steps and messaging modes have Tauri commands but no screens.
@@ -231,8 +231,8 @@ Opifex is under active development toward a fully persistent block studio. What 
 ## Roadmap
 
 1. **Persist the canvas** — save and load `agent_graphs` per agent, with snapshot restore, so the studio survives a restart.
-2. **Live execution** — run against real nodes, persist `runs` and `node_runs`, and paint the canvas from actual per-node results instead of a derived trace.
-3. **Validation in the loop** — run the validator on change and before a run, and surface errors on nodes and edges.
+2. **Live execution** — replace the mock node runtimes with real model and tool calls, persist `runs` and `node_runs`, and drive Run Control from the stored run.
+3. **Validation in the loop** — run the validator on change as well as on run, and surface errors on nodes and edges continuously.
 4. **Finish the agent surfaces** — the connector UI and approval flow, subagents, abilities and channels.
 5. **Plan-to-graph** — turn an Oppy plan into a starting graph so the two workspaces build on each other.
 6. **Export pipeline** — expose the LangGraph exporter and the headless CLI from the app.

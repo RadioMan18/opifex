@@ -701,7 +701,7 @@ async function setupKeyboardShortcuts() {
             </div>
           </header>
           <AgentCanvas />
-          <RunControl :agent-id="currentAgent?.id" />
+          <RunControl />
         </section>
 
         <aside

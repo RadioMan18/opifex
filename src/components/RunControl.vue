@@ -8,36 +8,52 @@
           runStatus ? runStatusColor(runStatus) : 'bg-slate-700 text-slate-300',
         ]"
       >
-        {{ runStatusLabel(runStatus) }}
+        {{ runStatusLabel }}
       </span>
     </div>
 
     <div class="flex gap-2">
       <button
-        v-if="!isRunning"
-        @click="runAgent"
-        class="flex-1 px-3 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-sm font-medium transition-colors"
-        :disabled="!agentId"
-        :title="agentId ? 'Run the agent graph' : 'No agent selected'"
+        @click="run"
+        class="flex-1 px-3 py-2 bg-sky-600 hover:bg-sky-500 disabled:bg-slate-700 disabled:text-slate-400 text-white rounded-lg text-sm font-medium transition-colors"
+        :disabled="!canRun || isRunning"
+        :title="canRun ? 'Validate this canvas, then simulate it' : 'The canvas has no blocks to run'"
       >
-        Run Agent
-      </button>
-      <button
-        v-if="isRunning"
-        @click="cancelRun"
-        class="px-3 py-2 bg-red-600 hover:bg-red-500 text-white rounded-lg text-sm font-medium transition-colors"
-      >
-        Cancel
+        {{ isRunning ? 'Simulating…' : 'Run simulation' }}
       </button>
     </div>
+
+    <p v-if="!canRun" class="mt-2 text-[11px] text-slate-500">
+      Add a block to the canvas to simulate it.
+    </p>
 
     <div v-if="runError" class="mt-3 p-2.5 rounded bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
       {{ runError }}
     </div>
 
-    <div v-if="runResult" class="mt-3 p-2.5 rounded bg-green-500/10 border border-green-500/20 text-green-400 text-xs">
-      Run completed successfully
-    </div>
+    <ul v-if="blockingIssues.length" class="mt-3 space-y-1">
+      <li
+        v-for="issue in blockingIssues"
+        :key="`${issue.code}:${issue.nodePath ?? ''}:${issue.message}`"
+        class="px-2 py-1.5 rounded bg-red-500/10 border border-red-500/20 text-red-300 text-[11px]"
+      >
+        <span class="font-semibold">{{ issue.code }}</span>
+        <span v-if="issue.nodePath" class="text-red-400/70"> · {{ nodeLabel(issue.nodePath) }}</span>
+        <br />
+        {{ issue.message }}
+        <span v-if="issue.suggestion" class="block text-red-400/70">{{ issue.suggestion }}</span>
+      </li>
+    </ul>
+
+    <ul v-else-if="warningIssues.length" class="mt-3 space-y-1">
+      <li
+        v-for="issue in warningIssues"
+        :key="`${issue.code}:${issue.nodePath ?? ''}:${issue.message}`"
+        class="px-2 py-1.5 rounded bg-amber-500/10 border border-amber-500/20 text-amber-300 text-[11px]"
+      >
+        <span class="font-semibold">{{ issue.code }}</span> {{ issue.message }}
+      </li>
+    </ul>
 
     <div
       v-if="graphStore.runSummary"
@@ -50,84 +66,94 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue';
-import { runAgentGraph } from '@/services/ipc';
+import { computed, ref } from 'vue';
 import { useGraphStore } from '@/stores/graphStore';
-import { deriveRunTrace, type RunOutcomeStatus } from '@/services/runTrace';
-
-interface Props {
-  agentId: string | undefined;
-}
-const props = defineProps<Props>();
+import { runSimulation } from '@/services/simulation';
+import type { ValidationError } from '@/types/agent';
 
 const graphStore = useGraphStore();
 
 const isRunning = ref(false);
-const runStatus = ref<string | null>(null);
+const runStatus = ref<'succeeded' | 'failed' | 'cancelled' | null>(null);
 const runError = ref<string | null>(null);
-const runResult = ref<any | null>(null);
+const validationIssues = ref<ValidationError[]>([]);
 
-async function runAgent() {
-  if (!props.agentId) return;
+const canRun = computed(() => !!graphStore.graph && graphStore.graph.nodes.length > 0);
+const blockingIssues = computed(() =>
+  validationIssues.value.filter((issue) => issue.severity === 'error')
+);
+const warningIssues = computed(() =>
+  validationIssues.value.filter((issue) => issue.severity === 'warning')
+);
+
+async function run() {
+  const graph = graphStore.graph;
+  if (!graph || !graph.nodes.length || isRunning.value) return;
 
   isRunning.value = true;
   runError.value = null;
-  runResult.value = null;
+  runStatus.value = null;
+  validationIssues.value = [];
 
   try {
-    const run = await runAgentGraph({
-      agent_id: props.agentId,
-      mode: 'mock', // Start with mock mode for safety
+    const outcome = await runSimulation(graph, graphStore.blocks, graphStore.disabledNodeIds);
+
+    validationIssues.value = outcome.validationIssues;
+    // The canvas shows the validator's verdict, which is about the graph's
+    // structure: a node failing at run time leaves the graph valid and belongs
+    // in the run summary instead.
+    graphStore.setValidationResult({
+      valid: outcome.validationValid,
+      errors: outcome.validationIssues,
+      graphHash: '',
     });
-    runResult.value = run;
-    runStatus.value = run.status;
-    paint(run.status === 'cancelled' ? 'cancelled' : 'succeeded');
-  } catch (e: any) {
-    runError.value = e.message || 'Unknown error';
+    graphStore.setRunVisual(
+      outcome.nodeStates,
+      outcome.edgeStates,
+      outcome.summary,
+      outcome.nodeResults
+    );
+    runStatus.value = outcome.blocked ? 'failed' : outcome.runStatus;
+  } catch (e: unknown) {
+    runError.value = e instanceof Error ? e.message : String(e);
     runStatus.value = 'failed';
-    paint('failed', runError.value);
   } finally {
     isRunning.value = false;
   }
 }
 
-// The backend returns only the run header, so the canvas is painted from the
-// graph plus what the run told us (see deriveRunTrace).
-function paint(status: RunOutcomeStatus, error: string | null = null) {
-  const graph = graphStore.graph;
-  if (!graph) return;
-  const trace = deriveRunTrace(graph, { status, error }, { disabled: graphStore.disabledNodeIds });
-  graphStore.setRunVisual(trace.nodeStates, trace.edgeStates, trace.summary);
-}
-
 function clearPaint() {
   graphStore.clearRunVisual();
-  runResult.value = null;
+  graphStore.setValidationResult(null);
+  validationIssues.value = [];
   runError.value = null;
   runStatus.value = null;
 }
 
-async function cancelRun() {
-  isRunning.value = false;
+function nodeLabel(nodeId: string): string {
+  const node = graphStore.graph?.nodes.find((candidate) => candidate.id === nodeId);
+  if (!node) return nodeId;
+  const block = graphStore.blocks.find((candidate) => candidate.id === node.blockId);
+  return block ? block.name : node.blockId;
 }
 
-function runStatusColor(status: string | null): string {
+const runStatusLabel = computed(() => {
+  if (isRunning.value) return 'Running';
+  switch (runStatus.value) {
+    case 'succeeded': return 'Succeeded';
+    case 'failed': return 'Failed';
+    case 'cancelled': return 'Cancelled';
+    default: return 'Idle';
+  }
+});
+
+function runStatusColor(status: string): string {
   switch (status) {
     case 'succeeded': return 'bg-green-500/20 text-green-400';
     case 'failed': return 'bg-red-500/20 text-red-400';
     case 'running': return 'bg-blue-500/20 text-blue-400';
     case 'cancelled': return 'bg-yellow-500/20 text-yellow-400';
     default: return 'bg-slate-700 text-slate-300';
-  }
-}
-
-function runStatusLabel(status: string | null): string {
-  switch (status) {
-    case 'succeeded': return 'Succeeded';
-    case 'failed': return 'Failed';
-    case 'running': return 'Running';
-    case 'cancelled': return 'Cancelled';
-    default: return 'Idle';
   }
 }
 </script>

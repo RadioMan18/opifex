@@ -68,9 +68,9 @@ The agent library holds:
 - **Your Agents** — your own, with **Clone**, **Export** and **Delete** on each row.
 - **Template Marketplace** — add a template source URL, fetch its catalogue, and install a template. Installed templates are recorded with their version so you can see what you already have.
 
-Selecting an agent makes it current: its name heads the Oppy chat, the Run Control bar becomes usable for it, and its Skills, Knowledge and Triggers tabs fill in. The canvas keeps its own in-session graph — selecting an agent does not load a graph, because canvas graphs are not saved yet (see [Known limits](#known-limits)).
+Selecting an agent makes it current: its name heads the Oppy chat and its Skills, Knowledge and Triggers tabs fill in. The canvas keeps its own in-session graph — selecting an agent does not load a graph, because canvas graphs are not saved yet (see [Known limits](#known-limits)).
 
-> The **Run Agent** button stays disabled until an agent is selected. Selecting an agent in the library is what enables running.
+> **Run simulation** does not need a selected agent. It runs the graph on the canvas, which is why the button is enabled by blocks rather than by an agent.
 
 ### Step 4 — Place your first blocks
 
@@ -111,21 +111,22 @@ For a first pass, place blocks roughly and then run **Auto layout** (see [Additi
 
 ### Step 8 — Run the agent
 
-The **Run Control** bar sits under the canvas:
+The **Run Control** bar sits under the canvas, and one button does both the testing and the running:
 
 1. The status chip reads **Idle** before anything runs.
-2. **Run Agent** starts the run. While it runs, the button becomes **Cancel**.
-3. The status chip reports **Running**, **Succeeded**, **Failed** or **Cancelled**.
-4. A green *Run completed successfully* banner or a red error banner appears beneath the controls.
-5. A summary line reports what happened, with a **Clear** button that removes the run painting from the canvas.
+2. **Run simulation** first has the Rust validator check the graph: exactly one trigger, no cycles, no dangling wires, matching port types, and every required input connected.
+3. **Errors block the run.** Each one is listed under the button with the block it concerns, and those blocks are marked on the canvas too. Nothing executes, so a broken graph never reports as a failed run. **Warnings** (such as a wire whose port types could not be resolved) are listed in amber and do not stop it.
+4. If the graph passes, the run starts: the chip switches to **Running**, then reports **Succeeded** or **Failed**.
+5. A summary line reports how many blocks ran, or which block failed and why. **Clear** removes the painting and the report.
 
-The canvas is painted as the run progresses: nodes carry a badge naming their state, their borders take the matching colour, and edges are recoloured to show the path data took. A failure is reported with the node it stopped at, and that node is marked failed.
+The canvas is painted from the engine's own per-block results: each card carries a badge naming its state, borders take the matching colour, and wires are recoloured along the path the run took. The block that failed is red and so is the wire feeding it; blocks the run never reached are muted as skipped. Select any block to see its **Last simulation** status, output and error in the **Node** tab.
 
-> Runs from this bar use **mock mode** — the engine walks the graph and reports outcomes without calling a model. See [Known limits](#known-limits) for what that means in practice.
+> This is a **simulation**: each block's runtime returns a placeholder, so no model or tool is called, and the run is not saved. Blocks you disabled are left out of the graph entirely — nothing downstream of them runs. See [Known limits](#known-limits).
 
 ### Step 9 — Read the result and inspect data
 
 - **On the canvas:** green succeeded nodes, red failed nodes, muted skipped nodes, and edges that match. **Clear** returns the canvas to its normal colours.
+- **Node tab:** select a block after a run to see its **Last simulation** panel — status, the output the engine returned (as JSON), any error, and token counts when the runtime reports them.
 - **Pins tab:** lists the values pinned to node/port pairs for this agent, with a **Refresh** button and an **Unpin** action per pin. Pinning is how you keep a known-good value around while iterating.
 
 ### Step 10 — Save and export your work
@@ -190,7 +191,7 @@ Groups are visual and session-scoped: they do not move their members as a unit, 
 
 **Where:** select a card and press `B`, or **⋯ → Disable selected block** (the menu item flips to *Enable selected block* when the node is already off).
 
-A disabled card is drawn dashed and muted with a small `off` badge, and it is excluded from the run painting: the trace marks it and its edges as skipped. Nothing is deleted, so the block's parameters survive.
+A disabled card is drawn dashed and muted with a small `off` badge, and it is left out of the graph when you run: nothing downstream of it executes, and it is painted as skipped. Nothing is deleted, so the block's parameters survive.
 
 **When:** debugging. Switch off the leg you suspect and run the rest, rather than deleting work to test a hypothesis.
 
@@ -350,8 +351,10 @@ Database location:
 | --- | --- | --- |
 | Model dropdown is empty | Ollama is not running, or no models are pulled | Start Ollama, then **Pull** a model (e.g. `llama3.2`). |
 | **Pull** spins for a long time | Large model on a slow connection | Wait it out; the dropdown stays disabled until Ollama reports completion. |
-| **Run Agent** is disabled | No agent is selected | Pick an agent in the library first. |
-| Run fails immediately, mentioning parsing | The selected agent's stored spec is a chat plan, not a graph | This is the plan-vs-graph gap in [Known limits](#known-limits); build in Canvas and expect the run path to change with the backend work. |
+| **Run simulation** is disabled | The canvas has no blocks | Drag blocks onto the canvas; a new canvas starts with the Entry Point only. |
+| The run is blocked with `NO_TRIGGER`, `UNCONNECTED_INPUT` or `CYCLE_DETECTED` | The validator found a graph that cannot run | Fix what the list names — the block is marked on the canvas too. Amber warnings do not block. |
+| Simulation says it needs the desktop app | You are in a browser tab, where the Rust engine is unavailable | Use the desktop app (`cargo tauri dev` or the built binary). |
+| A run fails at one block | That block's runtime rejected it (an unknown block type, for example) | The failing block and the wire into it are red; the summary names the block. |
 | Canvas is empty except the trigger | A new canvas always seeds the trigger; nothing else is added | Drag blocks from the palette. |
 | Nothing happens when dragging a block | The palette rail is hidden, or the drop landed outside the pane | Re-show **Palette**; drop inside the canvas. |
 | A connection refuses to form | Duplicate of an existing connection, or same-node loop | Reuse the existing wire, or reverse the direction. |
@@ -368,9 +371,9 @@ Database location:
 These are current, deliberate boundaries rather than bugs to work around silently. They are listed so you know which parts of your work the app is keeping for you.
 
 1. **The canvas graph is session-only.** There is no save or load for a canvas graph, and the graph is not attached to the agent you selected. Closing the app loses the blocks, wires, positions, undo history, disabled flags and groups. Agents, plan versions, pins and the configuration tabs *are* saved.
-2. **Runs are mock-mode and read the agent's stored spec as a graph.** The Run Control bar always requests mock mode, and the backend parses the agent's `spec_json` as an agent graph. Agents produced through the Oppy interview store a *plan* instead, so running one fails with a parse error rather than executing. Live model execution from the canvas is not wired yet.
-3. **Graph validation has no trigger in the UI.** The validator (missing trigger, multiple triggers, cycles, dangling edges, type mismatches, unconnected required inputs) is implemented and tested in Rust, and the store has a client-side check, but neither is called by a button or on change. Error styling on cards therefore stays dormant.
-4. **A disabled block is not skipped by the engine.** Disabling affects the canvas and the run *preview* only; the backend has no field for it, so a real execution would still include the block.
+2. **Runs are simulations, not executions.** The canvas graph is sent to the engine in mock mode: every block runtime returns a placeholder, no model or tool is called, and the run is not recorded in the database. Runs therefore tell you the graph is wired and in what order it would execute, not what a model would say.
+3. **Validation runs when you press Run simulation.** That button validates first and blocks on errors, and the named blocks are marked, but nothing validates as you edit or before closing the app.
+4. **Disabled blocks are honoured only by simulation.** The flag is canvas state: it is applied when the graph is sent for a run, and it is lost when the app closes.
 5. **Groups are visual.** They do not move their members together, cannot nest, and are not saved. Selection for grouping is shift-click only.
 6. **Several backend features have no screen yet.** Connectors, subagents, abilities, channels, evaluations, reflections, artifacts, instruction changes, setup steps and messaging modes all have Tauri commands and database support, but no UI. The connector manager component exists without being mounted anywhere.
 7. **Pins can be read and removed, not created,** from the UI.
@@ -389,6 +392,7 @@ These are current, deliberate boundaries rather than bugs to work around silentl
 - **Graph** — nodes plus edges; the canvas document.
 - **Plan** — the structured description Oppy produces: goal, steps, tools, knowledge sources, triggers, outputs.
 - **Run** — one execution of a graph, with a status of Running, Succeeded, Failed or Cancelled.
+- **Simulation** — the only run mode today: the graph is validated and walked by the engine, and each block's runtime returns a placeholder instead of calling a model.
 - **Pin** — a stored value for a node/port pair, kept for repeated experiments.
 - **Skill** — reusable instructions attached to one or more agents.
 - **Knowledge source** — an external provider and document IDs an agent may ground its answers in.

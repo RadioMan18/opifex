@@ -405,6 +405,112 @@ export async function runAgentGraph(input: RunAgentGraphInput): Promise<Run> {
   return invoke('run_agent_graph', { input });
 }
 
+// Simulation IPC. The canvas graph is session-only, so it is sent to the engine
+// instead of being loaded from the database. Shapes mirror the Rust structs,
+// which are snake_case; services/simulation.ts builds them from the canvas.
+
+export interface SimulationGraphPayload {
+  id: string;
+  name: string;
+  description: string | null;
+  schema_version: number;
+  nodes: Array<{
+    id: string;
+    block_id: string;
+    block_version: number;
+    position: { x: number; y: number };
+    parameters: Record<string, unknown>;
+    sub_graph: null;
+    is_collapsed: boolean;
+  }>;
+  edges: Array<{
+    id: string;
+    source: string;
+    source_handle: string;
+    target: string;
+    target_handle: string;
+  }>;
+  viewport: null;
+  metadata: null;
+}
+
+export interface SimulationBlockDefinition {
+  id: string;
+  version: number;
+  name: string;
+  description: string | null;
+  category: string;
+  kind: string;
+  origin: string;
+  inputs: SimulationBlockPort[];
+  outputs: SimulationBlockPort[];
+  parameters: SimulationBlockParameter[];
+  spec_json: unknown;
+}
+
+export interface SimulationBlockPort {
+  id: string;
+  name: string;
+  type: string;
+  direction: string;
+  required: boolean;
+  default_value: unknown;
+}
+
+export interface SimulationBlockParameter {
+  id: string;
+  name: string;
+  param_type: string;
+  label: string;
+  required: boolean;
+  default_value: unknown;
+  options: string[] | null;
+  sensitive: boolean;
+}
+
+export interface SimulationValidationIssue {
+  severity: 'Error' | 'Warning';
+  code: string;
+  message: string;
+  suggestion: string | null;
+  node_path: string | null;
+  port_id: string | null;
+  edge_id: string | null;
+}
+
+export interface SimulationReport {
+  validation: {
+    valid: boolean;
+    errors: SimulationValidationIssue[];
+    graph_hash: string;
+  };
+  run: Run | null;
+  nodes: Array<{
+    id: string;
+    run_id: string;
+    parent_node_run_id: string | null;
+    node_path: string;
+    attempt: number;
+    status: string;
+    input_json: unknown;
+    output_json: unknown;
+    error_json: unknown;
+    truncated: boolean;
+    tokens_in: number | null;
+    tokens_out: number | null;
+    started_at: string | null;
+    ended_at: string | null;
+  }>;
+}
+
+export async function simulateAgentGraph(input: {
+  graph: SimulationGraphPayload;
+  definitions: SimulationBlockDefinition[];
+  mode: 'Mock' | 'Live';
+}): Promise<SimulationReport> {
+  return invoke('simulate_agent_graph', { input });
+}
+
 export async function pinAgentData(input: PinDataInput): Promise<void> {
   return invoke('pin_agent_data', { input });
 }

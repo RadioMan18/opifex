@@ -8,6 +8,7 @@ import type {
   ValidationResult,
   ValidationError,
 } from '@/types/agent';
+import type { SimulationNodeResult } from '@/services/simulation';
 
 export type RunNodeState = 'running' | 'succeeded' | 'failed' | 'skipped';
 
@@ -51,6 +52,8 @@ export const useGraphStore = defineStore('graph', () => {
   const runNodeStates = ref<Record<string, RunNodeState>>({});
   const runEdgeStates = ref<Record<string, RunNodeState>>({});
   const runSummary = ref<string | null>(null);
+  // Per-node simulation output, shown by the node inspector.
+  const runNodeResults = ref<Record<string, SimulationNodeResult>>({});
 
   // Canvas-only state. Disabled blocks and groups are not part of the graph
   // document: the Rust NodeInstance has no such fields, so a graph that carried
@@ -240,17 +243,20 @@ export const useGraphStore = defineStore('graph', () => {
   function setRunVisual(
     nodeStates: Record<string, RunNodeState>,
     edgeStates: Record<string, RunNodeState>,
-    summary: string | null
+    summary: string | null,
+    results: Record<string, SimulationNodeResult> = {}
   ) {
     runNodeStates.value = nodeStates;
     runEdgeStates.value = edgeStates;
     runSummary.value = summary;
+    runNodeResults.value = results;
   }
 
   function clearRunVisual() {
     runNodeStates.value = {};
     runEdgeStates.value = {};
     runSummary.value = null;
+    runNodeResults.value = {};
   }
 
   function toggleNodeDisabled(nodeId: string) {
@@ -447,6 +453,7 @@ export const useGraphStore = defineStore('graph', () => {
     runNodeStates,
     runEdgeStates,
     runSummary,
+    runNodeResults,
     setRunVisual,
     clearRunVisual,
     disabledNodeIds,

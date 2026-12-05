@@ -92,6 +92,24 @@ pub async fn run_agent_graph(
     Ok(run)
 }
 
+// ============================================================================
+// Simulation (canvas graph)
+// ============================================================================
+
+/// Simulate a graph the caller holds rather than one stored on an agent.
+///
+/// The canvas graph is session-only, so there is nothing in the database to
+/// load: the frontend sends the graph and the block definitions the validator
+/// checks ports against, and gets back the verdict and one row per node.
+/// Validation and execution live in `opifex_engine::SimulationRequest` so they
+/// can be covered by tests without a Tauri shell.
+#[tauri::command]
+pub async fn simulate_agent_graph(
+    input: opifex_engine::SimulationRequest,
+) -> Result<opifex_engine::SimulationReport, String> {
+    input.into_report().await
+}
+
 #[tauri::command]
 pub async fn pin_agent_data(
     db: State<'_, DbState>,
@@ -1291,4 +1309,181 @@ pub async fn apply_oppy_edit(
         applied: true,
         message: "Edit applied successfully".to_string(),
     })
+}
+
+#[cfg(test)]
+mod simulation_ipc {
+    //! The real `simulate_agent_graph` command, invoked through Tauri's IPC layer
+    //! on the mock runtime, so the round trip runs with no window and no display.
+    //! The browser check cannot prove this: it stubs `__TAURI_INTERNALS__`.
+
+    use super::simulate_agent_graph;
+    use tauri::ipc::{CallbackFn, InvokeBody};
+    use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets};
+    use tauri::test::{MockRuntime, INVOKE_KEY};
+    use tauri::webview::InvokeRequest;
+
+    fn node(id: &str, block_id: &str) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "block_id": block_id,
+            "block_version": 1,
+            "position": { "x": 0, "y": 0 },
+            "parameters": {},
+            "sub_graph": null,
+            "is_collapsed": false,
+        })
+    }
+
+    fn port(id: &str, port_type: &str, direction: &str, required: bool) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "name": id,
+            "type": port_type,
+            "direction": direction,
+            "required": required,
+            "default_value": null,
+        })
+    }
+
+    fn definition(
+        id: &str,
+        kind: &str,
+        inputs: Vec<serde_json::Value>,
+        outputs: Vec<serde_json::Value>,
+    ) -> serde_json::Value {
+        serde_json::json!({
+            "id": id,
+            "version": 1,
+            "name": id,
+            "description": null,
+            "category": "test",
+            "kind": kind,
+            "origin": "User",
+            "inputs": inputs,
+            "outputs": outputs,
+            "parameters": [],
+            "spec_json": {},
+        })
+    }
+
+    fn definitions() -> Vec<serde_json::Value> {
+        vec![
+            definition(
+                "builtin:input",
+                "Trigger",
+                vec![],
+                vec![port("message", "String", "Output", false)],
+            ),
+            definition(
+                "builtin:llm-prompt",
+                "LLM",
+                vec![port("message", "String", "Input", true)],
+                vec![port("completion", "String", "Output", false)],
+            ),
+            definition(
+                "builtin:final-answer",
+                "Output",
+                vec![port("message", "String", "Input", true)],
+                vec![],
+            ),
+        ]
+    }
+
+    /// The payload `services/simulation.ts` builds for a trigger → prompt → answer
+    /// graph, as JSON: this is the frontend/command contract.
+    fn payload() -> serde_json::Value {
+        serde_json::json!({
+            "graph": {
+                "id": "graph-1",
+                "name": "Canvas",
+                "description": null,
+                "schema_version": 1,
+                "nodes": [
+                    node("n1", "builtin:input"),
+                    node("n2", "builtin:llm-prompt"),
+                    node("n3", "builtin:final-answer"),
+                ],
+                "edges": [
+                    {
+                        "id": "e1",
+                        "source": "n1",
+                        "source_handle": "message",
+                        "target": "n2",
+                        "target_handle": "message",
+                    },
+                    {
+                        "id": "e2",
+                        "source": "n2",
+                        "source_handle": "completion",
+                        "target": "n3",
+                        "target_handle": "message",
+                    },
+                ],
+                "viewport": null,
+                "metadata": null,
+            },
+            "definitions": definitions(),
+            "mode": "Mock",
+        })
+    }
+
+    fn invoke<W: AsRef<tauri::Webview<MockRuntime>>>(
+        webview: &W,
+        payload: serde_json::Value,
+    ) -> Result<serde_json::Value, serde_json::Value> {
+        get_ipc_response(
+            webview,
+            InvokeRequest {
+                cmd: "simulate_agent_graph".into(),
+                callback: CallbackFn(0),
+                error: CallbackFn(1),
+                url: "tauri://localhost".parse().expect("invoke url"),
+                body: InvokeBody::Json(serde_json::json!({ "input": payload })),
+                headers: Default::default(),
+                invoke_key: INVOKE_KEY.to_string(),
+            },
+        )
+        .map(|body| body.deserialize::<serde_json::Value>().expect("json body"))
+    }
+
+    #[test]
+    fn simulate_agent_graph_over_ipc() {
+        let app = mock_builder()
+            .invoke_handler(tauri::generate_handler![simulate_agent_graph])
+            .build(mock_context(noop_assets()))
+            .expect("mock app");
+        let webview = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+            .build()
+            .expect("mock webview");
+
+        let report = invoke(&webview, payload()).expect("a simulation report");
+        assert_eq!(report["validation"]["valid"], true, "report: {report}");
+        assert_eq!(report["run"]["status"], "Succeeded");
+        assert_eq!(report["run"]["mode"], "Mock");
+        let nodes = report["nodes"].as_array().expect("node rows");
+        assert_eq!(nodes.len(), 3);
+        let prompt = nodes
+            .iter()
+            .find(|row| row["node_path"] == "n2")
+            .expect("the prompt node row");
+        assert_eq!(prompt["status"], "Succeeded");
+        assert!(prompt["output_json"].is_object());
+
+        // A graph with no trigger: a verdict comes back, not an error.
+        let mut blocked_payload = payload();
+        blocked_payload["graph"]["nodes"] = serde_json::json!([]);
+        blocked_payload["graph"]["edges"] = serde_json::json!([]);
+        let blocked = invoke(&webview, blocked_payload).expect("a validation verdict");
+        assert_eq!(blocked["validation"]["valid"], false);
+        assert!(blocked["run"].is_null(), "nothing should have executed");
+        assert_eq!(blocked["nodes"].as_array().map(|rows| rows.len()), Some(0));
+        let codes: Vec<&str> = blocked["validation"]["errors"]
+            .as_array()
+            .expect("errors")
+            .iter()
+            .filter_map(|issue| issue["code"].as_str())
+            .collect();
+        assert!(codes.contains(&"NO_TRIGGER"), "codes: {codes:?}");
+    }
 }

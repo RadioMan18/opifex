@@ -4,8 +4,10 @@
 
 use opifex_core::{
     store::{NodeExecutionInput, NodeRun, NodeRunStatus, Run, RunMode, RunStatus},
+    validator::{BlockDefinition, GraphValidator, ValidationResult},
     AgentGraph, NodeInstance,
 };
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
@@ -469,9 +471,91 @@ impl ExecutionEngine {
     }
 }
 
+/// The result of a simulated run.
+///
+/// `validation` is always filled in. `run` is `None` when the validator refused
+/// the graph, and `nodes` then stays empty because nothing was executed. A node
+/// that fails mid-run is still reported: `run` carries the failed header and
+/// `nodes` the rows the engine reached.
+#[derive(Debug, Clone, Serialize)]
+pub struct SimulationReport {
+    pub validation: ValidationResult,
+    pub run: Option<Run>,
+    pub nodes: Vec<NodeRun>,
+}
+
+/// A simulation request as the frontend sends it.
+///
+/// The canvas graph is session-only, so it travels with the request instead of
+/// being loaded from the database. `definitions` are the block templates the
+/// validator needs to resolve node kinds and port types.
+#[derive(Debug, Clone, Deserialize)]
+pub struct SimulationRequest {
+    pub graph: AgentGraph,
+    pub definitions: Vec<BlockDefinition>,
+    pub mode: RunMode,
+}
+
+impl SimulationRequest {
+    pub async fn into_report(self) -> Result<SimulationReport, String> {
+        simulate_graph(self.graph, self.definitions, self.mode).await
+    }
+}
+
+/// Validate a graph and, if it passes, simulate it in `mode`.
+///
+/// Validation runs first so a graph that cannot execute is reported as
+/// unbuildable rather than as a failed run. The engine is the same one a live
+/// run uses; only the node runtimes differ, which is what makes this a
+/// simulation rather than a mock of the scheduler.
+pub async fn simulate_graph(
+    graph: AgentGraph,
+    definitions: Vec<BlockDefinition>,
+    mode: RunMode,
+) -> Result<SimulationReport, String> {
+    let definition_map: HashMap<(String, u32), BlockDefinition> = definitions
+        .into_iter()
+        .map(|definition| ((definition.id.clone(), definition.version), definition))
+        .collect();
+
+    let validation = GraphValidator::new(&graph, &definition_map).validate();
+    if !validation.valid {
+        return Ok(SimulationReport {
+            validation,
+            run: None,
+            nodes: Vec::new(),
+        });
+    }
+
+    let engine = ExecutionEngine::new(graph);
+    let outcome = engine.run_graph(mode).await;
+
+    let run = match engine.current_run().await {
+        Some(run) => run,
+        // `start_run` rejects before it allocates a run, so nothing was executed
+        // and there is no header to paint.
+        None => {
+            return Err(outcome
+                .err()
+                .unwrap_or_else(|| "the engine did not start a run".to_string()))
+        }
+    };
+
+    let mut nodes = engine.node_runs().await;
+    nodes.sort_by(|a, b| a.node_path.cmp(&b.node_path));
+
+    Ok(SimulationReport {
+        validation,
+        run: Some(run),
+        nodes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opifex_core::validator::{BlockKind, BlockOrigin};
+    use opifex_core::EdgeInstance;
     use opifex_core::BlockPort;
     use opifex_core::PortDirection;
     use opifex_core::PortType;
@@ -578,5 +662,242 @@ mod tests {
         let run = engine.run_graph(RunMode::Mock).await.unwrap();
         assert_eq!(run.status, RunStatus::Succeeded);
         assert!(run.ended_at.is_some());
+    }
+
+    // --- simulation -------------------------------------------------------
+
+    fn port(id: &str, port_type: PortType, direction: PortDirection, required: bool) -> BlockPort {
+        BlockPort {
+            id: id.to_string(),
+            name: id.to_string(),
+            r#type: port_type,
+            direction,
+            required,
+            default_value: None,
+        }
+    }
+
+    fn definition(
+        id: &str,
+        kind: BlockKind,
+        inputs: Vec<BlockPort>,
+        outputs: Vec<BlockPort>,
+    ) -> BlockDefinition {
+        BlockDefinition {
+            id: id.to_string(),
+            version: 1,
+            name: id.to_string(),
+            description: None,
+            category: "test".to_string(),
+            kind,
+            origin: BlockOrigin::User,
+            inputs,
+            outputs,
+            parameters: vec![],
+            spec_json: serde_json::json!({}),
+        }
+    }
+
+    fn node(id: &str, block_id: &str) -> NodeInstance {
+        NodeInstance {
+            id: id.to_string(),
+            block_id: block_id.to_string(),
+            block_version: 1,
+            position: opifex_core::Position { x: 0.0, y: 0.0 },
+            parameters: HashMap::new(),
+            sub_graph: None,
+            is_collapsed: false,
+        }
+    }
+
+    /// Trigger → prompt → final answer, wired through real port ids so the
+    /// validator has definitions to check against.
+    fn simulation_fixture() -> (AgentGraph, Vec<BlockDefinition>) {
+        let graph = AgentGraph {
+            id: "g-sim".to_string(),
+            name: "Simulation".to_string(),
+            description: None,
+            schema_version: 1,
+            nodes: vec![
+                node("n1", "builtin:input"),
+                node("n2", "builtin:llm-prompt"),
+                node("n3", "builtin:final-answer"),
+            ],
+            edges: vec![
+                EdgeInstance {
+                    id: "e1".to_string(),
+                    source: "n1".to_string(),
+                    source_handle: "message".to_string(),
+                    target: "n2".to_string(),
+                    target_handle: "message".to_string(),
+                },
+                EdgeInstance {
+                    id: "e2".to_string(),
+                    source: "n2".to_string(),
+                    source_handle: "completion".to_string(),
+                    target: "n3".to_string(),
+                    target_handle: "message".to_string(),
+                },
+            ],
+            viewport: None,
+            metadata: None,
+        };
+        let definitions = vec![
+            definition(
+                "builtin:input",
+                BlockKind::Trigger,
+                vec![],
+                vec![port("message", PortType::String, PortDirection::Output, false)],
+            ),
+            definition(
+                "builtin:llm-prompt",
+                BlockKind::LLM,
+                vec![port("message", PortType::String, PortDirection::Input, true)],
+                vec![port("completion", PortType::String, PortDirection::Output, false)],
+            ),
+            definition(
+                "builtin:final-answer",
+                BlockKind::Output,
+                vec![port("message", PortType::String, PortDirection::Input, true)],
+                vec![],
+            ),
+        ];
+        (graph, definitions)
+    }
+
+    /// The payload `services/simulation.ts` builds for the canvas in its own
+    /// test, verbatim. It pins the frontend/engine contract: camelCase on the
+    /// canvas, snake_case on the wire, PascalCase enums.
+    const CANVAS_PAYLOAD: &str = r#"{
+        "graph": {
+            "id": "graph-1",
+            "name": "Canvas",
+            "description": null,
+            "schema_version": 1,
+            "nodes": [
+                {"id":"n1","block_id":"builtin:input","block_version":1,"position":{"x":0,"y":0},"parameters":{},"sub_graph":null,"is_collapsed":false},
+                {"id":"n2","block_id":"builtin:llm-prompt","block_version":1,"position":{"x":200,"y":0},"parameters":{},"sub_graph":null,"is_collapsed":false},
+                {"id":"n3","block_id":"builtin:final-answer","block_version":1,"position":{"x":400,"y":0},"parameters":{},"sub_graph":null,"is_collapsed":false}
+            ],
+            "edges": [
+                {"id":"e1","source":"n1","source_handle":"message","target":"n2","target_handle":"message"},
+                {"id":"e2","source":"n2","source_handle":"completion","target":"n3","target_handle":"message"}
+            ],
+            "viewport": null,
+            "metadata": null
+        },
+        "definitions": [
+            {"id":"builtin:input","version":1,"name":"Entry Point","description":null,"category":"Triggers","kind":"Trigger","origin":"User",
+             "inputs":[],
+             "outputs":[{"id":"message","name":"Message","type":"String","direction":"Output","required":false,"default_value":null}],
+             "parameters":[],"spec_json":{}},
+            {"id":"builtin:llm-prompt","version":1,"name":"Prompt Weaver","description":null,"category":"LLM","kind":"LLM","origin":"User",
+             "inputs":[{"id":"system","name":"System","type":"String","direction":"Input","required":false,"default_value":null},
+                       {"id":"message","name":"Message","type":"String","direction":"Input","required":true,"default_value":null}],
+             "outputs":[{"id":"completion","name":"Completion","type":"String","direction":"Output","required":false,"default_value":null}],
+             "parameters":[{"id":"model","name":"model","param_type":"String","label":"Model","required":false,"default_value":"llama3.2","options":null,"sensitive":false}],
+             "spec_json":{}},
+            {"id":"builtin:final-answer","version":1,"name":"Final Answer","description":null,"category":"Output","kind":"Output","origin":"User",
+             "inputs":[{"id":"message","name":"Message","type":"String","direction":"Input","required":true,"default_value":null}],
+             "outputs":[],"parameters":[],"spec_json":{}}
+        ],
+        "mode": "Mock"
+    }"#;
+
+    #[tokio::test]
+    async fn test_canvas_payload_runs_and_reports_shapes() {
+        let request: SimulationRequest =
+            serde_json::from_str(CANVAS_PAYLOAD).expect("the frontend payload must deserialise");
+        let report = request.into_report().await.unwrap();
+
+        assert!(report.validation.valid, "unexpected errors: {:?}", report.validation.errors);
+
+        // What services/simulation.ts reads back.
+        let json = serde_json::to_value(&report).unwrap();
+        assert_eq!(json["validation"]["valid"], true);
+        assert_eq!(json["run"]["status"], "Succeeded");
+        assert_eq!(json["run"]["mode"], "Mock");
+        let nodes = json["nodes"].as_array().expect("node rows");
+        assert_eq!(nodes.len(), 3);
+        let prompt = nodes
+            .iter()
+            .find(|row| row["node_path"] == "n2")
+            .expect("the prompt node row");
+        assert_eq!(prompt["status"], "Succeeded");
+        assert!(prompt["output_json"].is_object());
+    }
+
+    #[tokio::test]
+    async fn test_simulate_graph_reports_every_node() {
+        let (graph, definitions) = simulation_fixture();
+        let report = simulate_graph(graph, definitions, RunMode::Mock).await.unwrap();
+
+        assert!(report.validation.valid, "unexpected errors: {:?}", report.validation.errors);
+        let run = report.run.expect("a run header");
+        assert_eq!(run.status, RunStatus::Succeeded);
+        assert_eq!(run.mode, RunMode::Mock);
+        assert!(run.ended_at.is_some(), "a finished run carries an end time");
+
+        assert_eq!(report.nodes.len(), 3);
+        for row in &report.nodes {
+            assert_eq!(row.status, NodeRunStatus::Succeeded, "node {} did not run", row.node_path);
+            assert!(row.ended_at.is_some(), "node {} has no end time", row.node_path);
+        }
+
+        let prompt = report.nodes.iter().find(|r| r.node_path == "n2").unwrap();
+        assert!(prompt.output_json.is_some(), "the prompt node should report output");
+    }
+
+    #[tokio::test]
+    async fn test_simulate_graph_blocks_invalid_graph() {
+        let (mut graph, definitions) = simulation_fixture();
+        graph.nodes.push(node("n4", "builtin:input"));
+
+        let report = simulate_graph(graph, definitions, RunMode::Mock).await.unwrap();
+
+        assert!(!report.validation.valid);
+        assert!(report
+            .validation
+            .errors
+            .iter()
+            .any(|e| e.code == "MULTIPLE_TRIGGERS"));
+        assert!(report.run.is_none(), "an invalid graph must not execute");
+        assert!(report.nodes.is_empty());
+    }
+
+    #[tokio::test]
+    async fn test_simulate_graph_reports_failed_node() {
+        let (mut graph, mut definitions) = simulation_fixture();
+        // The engine has no runtime for this block, so the node fails.
+        graph.nodes[1].block_id = "builtin:teleport".to_string();
+        graph.edges[1].source_handle = "result".to_string();
+        definitions.retain(|d| d.id != "builtin:llm-prompt");
+        definitions.push(definition(
+            "builtin:teleport",
+            BlockKind::Utility,
+            vec![port("message", PortType::String, PortDirection::Input, true)],
+            vec![port("result", PortType::String, PortDirection::Output, false)],
+        ));
+
+        let report = simulate_graph(graph, definitions, RunMode::Mock).await.unwrap();
+
+        let run = report.run.expect("a failed run still has a header");
+        assert_eq!(run.status, RunStatus::Failed);
+
+        let failed = report
+            .nodes
+            .iter()
+            .find(|r| r.node_path == "n2")
+            .expect("the failing node has a row");
+        assert_eq!(failed.status, NodeRunStatus::Failed);
+        assert!(failed.error_json.is_some());
+
+        // stop_on_error: the downstream node must not report as executed.
+        let downstream = report
+            .nodes
+            .iter()
+            .find(|r| r.node_path == "n3")
+            .expect("the downstream node has a row");
+        assert_ne!(downstream.status, NodeRunStatus::Succeeded);
     }
 }
