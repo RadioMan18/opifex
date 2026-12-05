@@ -250,7 +250,7 @@ Records how an agent starts: *App Trigger*, *Webhook*, *Scheduled*, *One-Time* o
 
 **Where:** the **Model** dropdown in the top bar.
 
-Lists the models Ollama reports, with sizes. Choosing one makes it the default for new agents and conversations. **Pull** takes a model name and asks Ollama to download it; the dropdown is disabled with a *Pulling model…* indicator until it finishes.
+Lists the models Ollama reports, with sizes. Choosing one makes it the default for new agents and conversations. **Pull** opens a small dialog for a model name (the **Pull new model…** entry in the dropdown opens the same dialog, and **Cancel** closes it without downloading) and asks Ollama to download it; the dropdown is disabled with a *Pulling model…* indicator until it finishes.
 
 **When:** you are trying a smaller model for speed, or a larger one for a task that needs it.
 

@@ -1,6 +1,8 @@
 <script setup lang="ts">
-import { PropType } from 'vue';
+import { PropType, ref } from 'vue';
 import type { OllamaModel } from '@/types/agent';
+
+const PULL_SENTINEL = '__pull__';
 
 const props = defineProps({
   models: { type: Array as PropType<OllamaModel[]>, required: true },
@@ -10,11 +12,43 @@ const props = defineProps({
   loading: { type: Boolean, required: true },
 });
 
-function handlePull() {
-  const modelName = prompt('Enter model name to pull (e.g., llama3.1, mistral, codellama):');
-  if (modelName && modelName.trim()) {
-    props.onPull(modelName.trim());
+const showPullDialog = ref(false);
+const pullName = ref('');
+const pullError = ref('');
+
+function openPullDialog() {
+  pullName.value = '';
+  pullError.value = '';
+  showPullDialog.value = true;
+}
+
+function closePullDialog() {
+  showPullDialog.value = false;
+  pullName.value = '';
+  pullError.value = '';
+}
+
+// WebView2 does not implement window.prompt, so the name is asked for in the
+// dialog above. The dropdown's "Pull new model…" entry opens the same dialog
+// instead of being passed on as a model name.
+function handleModelChange(event: Event) {
+  const select = event.target as HTMLSelectElement;
+  if (select.value === PULL_SENTINEL) {
+    select.value = props.defaultModel;
+    openPullDialog();
+    return;
   }
+  props.onChange(select.value);
+}
+
+function confirmPull() {
+  const modelName = pullName.value.trim();
+  if (!modelName) {
+    pullError.value = 'Model name must not be empty';
+    return;
+  }
+  props.onPull(modelName);
+  closePullDialog();
 }
 
 function formatSize(bytes: number | null): string {
@@ -33,18 +67,18 @@ function formatSize(bytes: number | null): string {
       <select
         :value="defaultModel"
         class="model-select"
-        @change="(e) => props.onChange((e.target as HTMLSelectElement).value)"
+        @change="handleModelChange"
         :disabled="loading"
       >
         <option v-for="m of models" :key="m.name" :value="m.name">
           {{ m.name }}
           <span class="model-size" v-if="m.size">{{ formatSize(m.size) }}</span>
         </option>
-        <option value="__pull__">Pull new model…</option>
+        <option :value="PULL_SENTINEL">Pull new model…</option>
       </select>
       <button
         class="btn-pull"
-        @click="handlePull"
+        @click="openPullDialog"
         :disabled="loading"
         title="Pull a new model from Ollama"
       >
@@ -52,6 +86,34 @@ function formatSize(bytes: number | null): string {
       </button>
     </div>
     <div v-if="loading" class="loading-indicator">Pulling model…</div>
+
+    <div v-if="showPullDialog" class="modal-overlay" @click.self="closePullDialog">
+      <div
+        class="modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pull-model-title"
+        @click.stop
+      >
+        <h3 id="pull-model-title">Pull model</h3>
+        <div class="form-group">
+          <label for="pull-model-name">Model name</label>
+          <input
+            id="pull-model-name"
+            v-model="pullName"
+            type="text"
+            class="form-input"
+            placeholder="llama3.1, mistral, codellama"
+            @keyup.enter="confirmPull"
+          />
+          <p v-if="pullError" class="pull-error" role="alert">{{ pullError }}</p>
+        </div>
+        <div class="form-actions">
+          <button class="btn-cancel" @click="closePullDialog">Cancel</button>
+          <button class="btn-primary" @click="confirmPull">Pull</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -123,6 +185,111 @@ function formatSize(bytes: number | null): string {
   font-size: var(--type-xs);
   color: var(--primary);
   animation: pulse 1.5s infinite;
+}
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 100;
+  backdrop-filter: blur(4px);
+}
+
+.modal {
+  background: var(--surface-card);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  min-width: 380px;
+  max-width: 520px;
+  box-shadow: var(--shadow-lg);
+  border: 1px solid var(--border);
+}
+
+.modal h3 {
+  margin: 0 0 var(--space-5) 0;
+  font-size: var(--type-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+  letter-spacing: -0.01em;
+}
+
+.form-group {
+  margin-bottom: var(--space-4);
+}
+
+.form-group label {
+  display: block;
+  font-size: var(--type-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: var(--space-1);
+  letter-spacing: 0.02em;
+}
+
+.form-input {
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  font-size: var(--type-base);
+  font-family: inherit;
+  background: var(--surface-card);
+  color: var(--text-primary);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.form-input:focus {
+  outline: none;
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.pull-error {
+  margin: var(--space-2) 0 0;
+  font-size: var(--type-sm);
+  color: var(--danger, #b42318);
+}
+
+.form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  margin-top: var(--space-5);
+}
+
+.btn-cancel {
+  padding: var(--space-2) var(--space-5);
+  font-size: var(--type-sm);
+  background: var(--surface-card);
+  color: var(--text-secondary);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-weight: 500;
+  transition: all 0.2s;
+}
+
+.btn-cancel:hover {
+  background: var(--surface-hover);
+}
+
+.btn-primary {
+  padding: 0.72rem 1.15rem;
+  background: var(--primary);
+  color: var(--primary-fg);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  font-weight: 600;
+  box-shadow: 0 6px 16px rgba(11, 99, 217, 0.22);
+}
+
+.btn-primary:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
 }
 
 @keyframes pulse {
