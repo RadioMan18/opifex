@@ -127,7 +127,6 @@ The canvas is painted from the engine's own per-block results: each card carries
 
 - **On the canvas:** green succeeded nodes, red failed nodes, muted skipped nodes, and edges that match. **Clear** returns the canvas to its normal colours.
 - **Node tab:** select a block after a run to see its **Last simulation** panel — status, the output the engine returned (as JSON), any error, token counts when the runtime reports them, and a **Pin output** control that keeps that value for the block.
-- **Node tab:** the *Last simulation* panel also has **Pin output**, so the value the run produced can be kept for that block.
 - **Pins tab:** lists the values pinned to node/port pairs for this agent, with a **Refresh** button and an **Unpin** action per pin. Pinning is how you keep a known-good value around while iterating.
 
 ### Step 10 — Save and export your work
