@@ -390,6 +390,62 @@ const isInstalled = (templateId: string, version: string) => {
   border-color: var(--border-hover);
 }
 
+/* The empty-library block had no rules at all, so its heading, text and button
+   sat flush against the pane's left edge and "Create Your First Agent" rendered
+   as bare text. Styled here with the app's own tokens. */
+.empty-library {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-10) var(--space-6);
+  text-align: center;
+}
+
+.empty-library-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  margin-bottom: var(--space-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-elevated);
+  color: var(--text-tertiary);
+}
+
+.empty-library-title {
+  margin: 0;
+  font-size: var(--type-lg);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.empty-library-desc {
+  max-width: 40ch;
+  margin: 0;
+  font-size: var(--type-sm);
+  color: var(--text-muted);
+}
+
+.btn-new-large {
+  margin-top: var(--space-3);
+  padding: var(--space-3) var(--space-6);
+  font-size: var(--type-base);
+  font-weight: 600;
+  background: var(--primary);
+  color: var(--primary-fg);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+  transition: background 0.2s, border-color 0.2s;
+}
+
+.btn-new-large:hover {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+}
+
 .empty-state {
   display: flex;
   flex-direction: column;
