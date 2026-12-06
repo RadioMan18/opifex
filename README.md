@@ -107,6 +107,7 @@ src/
     inspector/            Tools, Skills, Knowledge, Triggers, Connectors panels
   stores/                 graphStore (graph, history, run paint, groups), agentStore
   services/               ipc.ts (Tauri commands), canvasLayout, simulation, canvasAdapter
+  styles/                 app.css (Tailwind entry point), tokens.css (design tokens)
   types/agent.ts          block, graph, plan, connector, run and template types
 ```
 
