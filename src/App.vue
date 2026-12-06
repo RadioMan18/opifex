@@ -330,8 +330,10 @@ function applyDarkMode() {
     root.style.setProperty('--surface-card', '#1E293B');
     root.style.setProperty('--surface-hover', '#334155');
     root.style.setProperty('--surface-muted', '#0F172A');
+    root.style.setProperty('--surface-elevated', '#243447');
     root.style.setProperty('--text-primary', '#F8FAFC');
     root.style.setProperty('--text-secondary', '#CBD5E1');
+    root.style.setProperty('--text-tertiary', '#9AA9BF');
     root.style.setProperty('--text-muted', '#D1D5DB');
     root.style.setProperty('--border', '#475569');
     root.style.setProperty('--border-focus', '#0EA5E9');
@@ -357,8 +359,10 @@ function applyDarkMode() {
     root.style.setProperty('--surface-card', '#FFFFFF');
     root.style.setProperty('--surface-hover', '#E2E8F0');
     root.style.setProperty('--surface-muted', '#F1F5F9');
+    root.style.setProperty('--surface-elevated', '#E8EEF6');
     root.style.setProperty('--text-primary', '#0F172A');
     root.style.setProperty('--text-secondary', '#334155');
+    root.style.setProperty('--text-tertiary', '#64748B');
     root.style.setProperty('--text-muted', '#475569');
     root.style.setProperty('--border', '#CBD5E1');
     root.style.setProperty('--border-focus', '#0B63D9');
@@ -1299,6 +1303,18 @@ body {
   overflow: hidden;
 }
 
+/* Oppy is two panes: the library or the chat on the left, the plan on the right,
+   split by `.divider`. This rule was missing, so both panes stacked as blocks in
+   a 507px column at every width and the divider separated nothing. Narrow windows
+   keep the stack, where a 340px chat floor and a 560px cap do not fit twice. */
+.oppy-layout {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+}
+
 .chat-pane-wrapper {
   flex: 1;
   min-width: 340px;
@@ -1621,6 +1637,23 @@ body {
 
   .canvas-main {
     width: 100%;
+  }
+}
+
+@media (max-width: 1024px) {
+  .oppy-layout {
+    flex-direction: column;
+    overflow-y: auto;
+  }
+
+  .chat-pane-wrapper {
+    min-width: 0;
+    max-width: none;
+  }
+
+  .divider {
+    width: auto;
+    height: 1px;
   }
 }
 

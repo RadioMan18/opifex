@@ -152,12 +152,20 @@ function formatSize(bytes: number | null): string {
   letter-spacing: 0.05em;
 }
 
+/* A row, not a block: the select and the Pull button share one line. With the
+   spacing tokens live, the select finally has its 8px/12px padding and grew
+   211px inside a 211px wrapper, which pushed Pull onto a second line and out of
+   the 64px top bar. The select keeps a 140px floor and shrinks to make room. */
 .model-select-wrap {
   position: relative;
   flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 .model-select {
+  flex: 1 1 auto;
   width: 100%;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border);
