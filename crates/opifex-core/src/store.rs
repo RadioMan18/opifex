@@ -40,9 +40,15 @@ pub struct Run {
 }
 
 /// Execution mode for a run.
+///
+/// `Mock` is the only mode: every block runtime returns a placeholder, so a
+/// `Live` variant would be a label nothing honours — a run recorded as live that
+/// called no model and no tool. Live execution is roadmap item 2 in the README;
+/// the variant comes back with it, when it can dispatch to real runtimes and
+/// surface approvals. Until then a request that asks for `Live` fails to
+/// deserialize instead of being simulated under a live label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum RunMode {
-    Live,
     Mock,
 }
 
@@ -162,5 +168,31 @@ impl NodeRun {
             started_at: None,
             ended_at: None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::RunMode;
+
+    /// The engine has one mode. A caller that asks for a live run gets a
+    /// deserialization error instead of a mock run labelled live, which is the
+    /// reason the variant is gone rather than left as a label.
+    #[test]
+    fn run_mode_accepts_mock_and_rejects_live() {
+        assert_eq!(
+            serde_json::from_str::<RunMode>("\"Mock\"").unwrap(),
+            RunMode::Mock
+        );
+
+        let error = serde_json::from_str::<RunMode>("\"Live\"")
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("unknown variant `Live`"),
+            "unexpected error: {error}"
+        );
+
+        assert_eq!(RunMode::default(), RunMode::Mock);
     }
 }

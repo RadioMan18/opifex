@@ -1,6 +1,6 @@
 //! Opifex execution engine — scheduler, node runtime, and providers.
 //! Phase 3: Core engine for executing block graphs node-by-node with
-//! pinned data support, cancellation, and live/mock modes.
+//! pinned data support, cancellation, and one run mode: mock.
 
 use opifex_core::{
     store::{NodeExecutionInput, NodeRun, NodeRunStatus, Run, RunMode, RunStatus},
@@ -505,9 +505,10 @@ impl SimulationRequest {
 /// Validate a graph and, if it passes, simulate it in `mode`.
 ///
 /// Validation runs first so a graph that cannot execute is reported as
-/// unbuildable rather than as a failed run. The engine is the same one a live
-/// run uses; only the node runtimes differ, which is what makes this a
-/// simulation rather than a mock of the scheduler.
+/// unbuildable rather than as a failed run. The scheduler, validation, pinned
+/// inputs and stop-on-error policy are the real engine; only the block runtimes
+/// return placeholders, which is what makes this a simulation rather than a mock
+/// of the scheduler. `mode` is always `Mock` — see `RunMode`.
 pub async fn simulate_graph(
     graph: AgentGraph,
     definitions: Vec<BlockDefinition>,

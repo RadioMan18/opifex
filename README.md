@@ -208,7 +208,7 @@ npx vitest run
 # Frontend typecheck and production build
 npm run build
 
-# Rust: 48 tests across the workspace crates — 7 of them the app-crate IPC modules
+# Rust: 49 tests across the workspace crates — 7 of them the app-crate IPC modules
 # (simulation_ipc, starter_seed, export_import_roundtrip, row_actions,
 # connector_grants, conversation_history, pinned_data). Each module can also be run alone:
 #   cargo test --manifest-path src-tauri/Cargo.toml --lib <module>
@@ -239,7 +239,7 @@ Opifex is under active development toward a fully persistent block studio. What 
 **Not wired yet**
 
 - **Canvas graphs are not persisted.** The graph lives in a Pinia store for the session; there is no save/load command and it is not attached to the selected agent, even though `agent_graphs` and `graph_snapshots` tables exist. Closing the app loses the graph, its undo history, groups and disabled flags.
-- **Runs are simulations, not executions.** Run Control sends the in-memory canvas graph to the engine in mock mode, so every block runtime returns a placeholder instead of calling a model or a tool, and the run is not written to `runs`/`node_runs`. There is no stored-spec or stored-run path either: the `run_agent_graph` command (which loaded an agent's `spec_json` and returned a run that nothing saved) and the `get_run_status` stub were removed, and they come back with canvas persistence and real runtimes.
+- **Runs are simulations, not executions.** Run Control sends the in-memory canvas graph to the engine in mock mode, so every block runtime returns a placeholder instead of calling a model or a tool, and the run is not written to `runs`/`node_runs`. There is no stored-spec or stored-run path either: the `run_agent_graph` command (which loaded an agent's `spec_json` and returned a run that nothing saved) and the `get_run_status` stub were removed, and they come back with canvas persistence and real runtimes. `RunMode` therefore has one variant, `Mock`: a request that asks for a live run fails to parse instead of being simulated under a live label, and the variant returns with the runtimes that can honour it.
 - **Validation runs only when you press Run simulation.** The validator (missing/multiple triggers, cycles, dangling edges, type mismatches, unknown ports, unconnected required inputs) is wired to that button and its errors also mark the named cards, but nothing validates as you edit or before saving. The store's client-side check is unused.
 - **Disabled blocks are honoured by simulation only** — the flag is canvas state, applied when the graph is sent for a run and lost on restart.
 - **The agent attachment tables are new and untested end to end.** `skills`, `knowledge_sources` and `triggers` now exist and match their commands column for column, and connector grants pass their constraint, but nothing exercises the round trip through the desktop app yet.

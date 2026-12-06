@@ -488,7 +488,9 @@ export interface SimulationReport {
 export async function simulateAgentGraph(input: {
   graph: SimulationGraphPayload;
   definitions: SimulationBlockDefinition[];
-  mode: 'Mock' | 'Live';
+  // Mock is the only run mode the engine has; a foreign 'Live' is rejected by
+  // Rust's deserializer rather than simulated under a live label.
+  mode: 'Mock';
 }): Promise<SimulationReport> {
   return invoke('simulate_agent_graph', { input });
 }
