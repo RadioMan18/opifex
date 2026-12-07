@@ -269,7 +269,7 @@ function formatTime(iso: string): string {
 .btn-build {
   padding: var(--space-2) var(--space-4);
   font-size: var(--type-sm);
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -279,7 +279,7 @@ function formatTime(iso: string): string {
 }
 
 .btn-build:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
   border-color: var(--border-focus);
 }
 
@@ -312,7 +312,7 @@ function formatTime(iso: string): string {
 
 .build-error {
   font-size: var(--type-xs);
-  color: var(--danger-fg);
+  color: var(--danger-text);
   margin-left: var(--space-2);
   max-width: 240px;
   overflow: hidden;
@@ -408,7 +408,7 @@ function formatTime(iso: string): string {
 }
 
 .message.user .message-avatar {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: #ffffff;
 }
 
@@ -444,7 +444,7 @@ function formatTime(iso: string): string {
 }
 
 .message.user .message-text {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: #ffffff;
   border-bottom-right-radius: var(--radius-sm);
 }
@@ -541,7 +541,7 @@ function formatTime(iso: string): string {
 .btn-send {
   padding: var(--space-2) var(--space-5);
   font-size: var(--type-sm);
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -552,7 +552,7 @@ function formatTime(iso: string): string {
 }
 
 .btn-send:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
   border-color: var(--border-focus);
 }
 

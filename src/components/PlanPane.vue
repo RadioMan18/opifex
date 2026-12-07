@@ -405,7 +405,7 @@ function formatDate(iso: string): string {
 .btn-restore {
   padding: var(--space-1) var(--space-3);
   font-size: var(--type-sm);
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
@@ -414,7 +414,7 @@ function formatDate(iso: string): string {
 }
 
 .btn-restore:hover {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .btn-compare {
@@ -477,12 +477,12 @@ function formatDate(iso: string): string {
 }
 
 .btn-export-agent {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
 }
 
 .btn-export-agent:hover {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 .plan-empty {

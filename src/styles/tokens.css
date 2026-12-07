@@ -17,36 +17,46 @@
 
 :root {
   /* Surfaces */
-  --surface-base: #0b1020;
-  --surface-card: #111827;
-  --surface-elevated: #151e2d;
-  --surface-hover: #1f2937;
+  --surface-base: #0f172a;
+  --surface-card: #1e293b;
+  --surface-elevated: #243447;
+  --surface-hover: #334155;
   --surface-muted: #0f172a;
 
   /* Text */
-  --text-primary: #f3f7ff;
-  --text-secondary: #b4c0d2;
-  --text-tertiary: #7c8aa5;
-  --text-muted: #94a3b8;
+  --text-primary: #f8fafc;
+  --text-secondary: #cbd5e1;
+  --text-tertiary: #9aa9bf;
+  --text-muted: #d1d5db;
 
   /* Border */
-  --border: #243247;
-  --border-focus: #3b82f6;
-  --border-hover: #334155;
+  --border: #475569;
+  --border-focus: #0ea5e9;
+  --border-hover: #64748b;
 
   /* Interactive */
-  --primary: #3b82f6;
-  --primary-hover: #2563eb;
+  --primary: #0ea5e9;
+  --primary-hover: #0284c7;
+  /* The fill behind --primary-fg. Darker than --primary, which stays light
+     enough to read as text on a dark surface; white on --primary is 2.77:1. */
+  --primary-fill: #05749f;
+  --primary-fill-hover: #075985;
   --primary-fg: #ffffff;
-  --primary-bg: rgba(59, 130, 246, 0.15);
+  /* Text on a --primary-bg tint; --primary-fg is for solid --primary fills. */
+  --primary-text: #38bdf8;
+  --primary-bg: rgba(14, 165, 233, 0.15);
 
-  --success: #22c55e;
+  --success: #047857;
   --success-fg: #ffffff;
-  --success-bg: rgba(34, 197, 94, 0.15);
+  /* Text on a --success-bg tint; --success-fg is for solid --success fills. */
+  --success-text: #6ee7b7;
+  --success-bg: rgba(4, 120, 87, 0.15);
 
-  --danger: #ef4444;
+  --danger: #dc2626;
   --danger-fg: #ffffff;
-  --danger-bg: rgba(239, 68, 68, 0.15);
+  /* Text on a --danger-bg tint; --danger-fg is for solid --danger fills. */
+  --danger-text: #fca5a5;
+  --danger-bg: rgba(220, 38, 38, 0.15);
 
   --warning: #f59e0b;
   --warning-fg: #ffffff;

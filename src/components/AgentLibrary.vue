@@ -363,7 +363,7 @@ const isInstalled = (templateId: string, version: string) => {
 
 .btn-delete {
   background: var(--danger-bg);
-  color: var(--danger-fg);
+  color: var(--danger-text);
   border-color: var(--danger);
 }
 
@@ -433,7 +433,7 @@ const isInstalled = (templateId: string, version: string) => {
   padding: var(--space-3) var(--space-6);
   font-size: var(--type-base);
   font-weight: 600;
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
   border: 1px solid var(--primary);
   border-radius: var(--radius-md);
@@ -442,7 +442,7 @@ const isInstalled = (templateId: string, version: string) => {
 }
 
 .btn-new-large:hover {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
   border-color: var(--primary-hover);
 }
 
@@ -618,7 +618,7 @@ const isInstalled = (templateId: string, version: string) => {
 }
 
 .btn-install:hover:not(:disabled) {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
 }
 
@@ -753,7 +753,7 @@ const isInstalled = (templateId: string, version: string) => {
   padding: var(--space-2) var(--space-4);
   border: 1px solid var(--primary);
   border-radius: var(--radius-md);
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
   cursor: pointer;
   font-size: var(--type-sm);

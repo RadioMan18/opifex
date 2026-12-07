@@ -340,14 +340,19 @@ function applyDarkMode() {
     root.style.setProperty('--border-hover', '#64748B');
     root.style.setProperty('--primary', '#0EA5E9');
     root.style.setProperty('--primary-hover', '#0284C7');
+    root.style.setProperty('--primary-fill', '#05749F');
+    root.style.setProperty('--primary-fill-hover', '#075985');
     root.style.setProperty('--primary-fg', '#FFFFFF');
+    root.style.setProperty('--primary-text', '#38BDF8');
     root.style.setProperty('--primary-bg', 'rgba(14, 165, 233, 0.15)');
-    root.style.setProperty('--success', '#10B981');
+    root.style.setProperty('--success', '#047857');
     root.style.setProperty('--success-fg', '#FFFFFF');
-    root.style.setProperty('--success-bg', 'rgba(16, 185, 129, 0.15)');
-    root.style.setProperty('--danger', '#EF4444');
+    root.style.setProperty('--success-text', '#6EE7B7');
+    root.style.setProperty('--success-bg', 'rgba(4, 120, 87, 0.15)');
+    root.style.setProperty('--danger', '#DC2626');
     root.style.setProperty('--danger-fg', '#FFFFFF');
-    root.style.setProperty('--danger-bg', 'rgba(239, 68, 68, 0.15)');
+    root.style.setProperty('--danger-text', '#FCA5A5');
+    root.style.setProperty('--danger-bg', 'rgba(220, 38, 38, 0.15)');
     root.style.setProperty('--warning', '#EAB308');
     root.style.setProperty('--warning-fg', '#FFFFFF');
     root.style.setProperty('--warning-bg', 'rgba(234, 179, 8, 0.15)');
@@ -369,13 +374,18 @@ function applyDarkMode() {
     root.style.setProperty('--border-hover', '#94A3B8');
     root.style.setProperty('--primary', '#0B63D9');
     root.style.setProperty('--primary-hover', '#084FB3');
+    root.style.setProperty('--primary-fill', '#0B63D9');
+    root.style.setProperty('--primary-fill-hover', '#084FB3');
     root.style.setProperty('--primary-fg', '#FFFFFF');
+    root.style.setProperty('--primary-text', '#0B63D9');
     root.style.setProperty('--primary-bg', 'rgba(11, 99, 217, 0.12)');
-    root.style.setProperty('--success', '#0F8F5F');
+    root.style.setProperty('--success', '#0E8556');
     root.style.setProperty('--success-fg', '#FFFFFF');
-    root.style.setProperty('--success-bg', 'rgba(15, 143, 95, 0.12)');
+    root.style.setProperty('--success-text', '#047857');
+    root.style.setProperty('--success-bg', 'rgba(14, 133, 86, 0.12)');
     root.style.setProperty('--danger', '#B42318');
     root.style.setProperty('--danger-fg', '#FFFFFF');
+    root.style.setProperty('--danger-text', '#B42318');
     root.style.setProperty('--danger-bg', 'rgba(180, 35, 24, 0.12)');
     root.style.setProperty('--warning', '#B86A00');
     root.style.setProperty('--warning-fg', '#FFFFFF');
@@ -1026,7 +1036,7 @@ body {
 }
 
 ::selection {
-  background: var(--primary);
+  background: var(--primary-fill);
   color: #ffffff;
 }
 
@@ -1201,14 +1211,14 @@ body {
 
 .btn-primary {
   padding: 0.72rem 1.15rem;
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
   border-color: var(--primary);
   box-shadow: 0 6px 16px rgba(11, 99, 217, 0.22);
 }
 
 .btn-primary:hover:not(:disabled) {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
   border-color: var(--primary-hover);
 }
 
@@ -1288,7 +1298,7 @@ body {
 .error-banner {
   padding: var(--space-3) var(--space-6);
   background: var(--danger-bg);
-  color: var(--danger-fg);
+  color: var(--danger-text);
   font-size: var(--type-sm);
   border-bottom: 1px solid var(--border);
   flex-shrink: 0;
@@ -1484,7 +1494,7 @@ body {
 .btn-save-key {
   padding: var(--space-2) var(--space-4);
   font-size: var(--type-sm);
-  background: var(--primary);
+  background: var(--primary-fill);
   color: var(--primary-fg);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -1494,7 +1504,7 @@ body {
 }
 
 .btn-save-key:hover {
-  background: var(--primary-hover);
+  background: var(--primary-fill-hover);
 }
 
 /* Canvas mode layout */
