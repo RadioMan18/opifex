@@ -39,6 +39,8 @@ hex = "0.4"
 opifex-core = { path = "../crates/opifex-core" }
 opifex-engine = { path = "../crates/opifex-engine" }
 
+keyring = { version = "3", features = ["apple-native", "windows-native"] }
+
 [dev-dependencies]
 # The IPC test drives the real commands through Tauri's mock runtime, which
 # needs the runtime's test harness (mock_builder, get_ipc_response).

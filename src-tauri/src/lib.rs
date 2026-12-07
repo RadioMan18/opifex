@@ -6,7 +6,7 @@ use crate::commands::{
     seed_starter_agents, update_agent,
     create_conversation, get_conversation, list_conversations, load_messages, save_message,
     save_plan_version, list_plan_versions, restore_plan_version,
-    ollama_get_provider, ollama_set_provider, ollama_get_api_key, ollama_set_api_key,
+    ollama_get_provider, ollama_set_provider, ollama_has_api_key, ollama_set_api_key,
     write_file, read_file,
     add_template_source, list_template_sources, fetch_templates, install_template,
     list_installed_templates,
@@ -26,6 +26,7 @@ use tauri::Manager;
 
 mod commands;
 mod db;
+mod secrets;
 
 fn app_data_dir() -> Result<PathBuf, String> {
     if cfg!(target_os = "windows") {
@@ -59,6 +60,7 @@ pub fn run() {
       if let Err(err) = crate::commands::seed_starter_rows(&db_state) {
         log::error!("Failed to seed starter agents: {err}");
       }
+      secrets::migrate_api_keys(&db_state);
       app.manage(db_state);
       Ok(())
     })
@@ -82,7 +84,7 @@ pub fn run() {
       ollama_set_default_model,
       ollama_get_provider,
       ollama_set_provider,
-      ollama_get_api_key,
+      ollama_has_api_key,
       ollama_set_api_key,
       create_conversation,
       get_conversation,

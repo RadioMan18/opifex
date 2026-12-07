@@ -1720,4 +1720,201 @@ body {
 :global([data-theme='light'] .hover\:bg-slate-800:hover) {
   background-color: var(--surface-hover) !important;
 }
+
+/* Canvas mode layout */
+.canvas-layout {
+  position: relative;
+  display: flex;
+  flex: 1;
+  overflow: hidden;
+  background: var(--surface-base);
+}
+
+.canvas-palette {
+  width: 320px;
+  flex-shrink: 0;
+  background: var(--surface-card);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.canvas-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--surface-base);
+}
+
+.canvas-toolbar {
+  height: 48px;
+  padding: 0 var(--space-6);
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+}
+
+.canvas-title {
+  font-size: var(--type-sm);
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.canvas-toolbar-actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.canvas-inspector {
+  width: 340px;
+  flex-shrink: 0;
+  background: var(--surface-card);
+  border-left: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.inspector-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: var(--space-2);
+  background: var(--surface-card);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+.inspector-tab {
+  padding: 4px 8px;
+  font-family: inherit;
+  font-size: var(--type-xs);
+  color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+
+.inspector-tab:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.inspector-tab.is-active {
+  color: var(--primary);
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.35);
+}
+
+.inspector-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.canvas-toolbar-actions .btn-secondary.is-on {
+  color: var(--primary);
+  background: rgba(59, 130, 246, 0.12);
+  border-color: rgba(59, 130, 246, 0.4);
+}
+
+.canvas-title {
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.canvas-toolbar-actions {
+  flex-shrink: 0;
+}
+
+/* In a narrow window the rails float over the canvas instead of squeezing it.
+   The default Tauri window is 800x600, where two fixed rails would leave the
+   canvas with almost no width. */
+@media (max-width: 1240px) {
+  .canvas-palette,
+  .canvas-inspector {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 30;
+    box-shadow: 0 12px 32px rgba(2, 6, 23, 0.28);
+  }
+
+  .canvas-palette {
+    left: 0;
+  }
+
+  .canvas-inspector {
+    right: 0;
+  }
+
+  .canvas-main {
+    width: 100%;
+  }
+}
+
+@media (max-width: 900px) {
+  .canvas-palette {
+    width: 260px;
+  }
+
+  .canvas-inspector {
+    width: 300px;
+  }
+
+  .canvas-title {
+    display: none;
+  }
+}
+
+.btn-active {
+  color: var(--primary);
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+:global([data-theme='light'] .bg-slate-950),
+:global([data-theme='light'] .bg-slate-900),
+:global([data-theme='light'] .bg-slate-800),
+:global([data-theme='light'] .bg-slate-800\/50),
+:global([data-theme='light'] .bg-slate-700),
+:global([data-theme='light'] .bg-slate-700\/50) {
+  background-color: var(--surface-card) !important;
+}
+
+:global([data-theme='light'] .text-slate-200),
+:global([data-theme='light'] .text-slate-300),
+:global([data-theme='light'] .text-slate-400),
+:global([data-theme='light'] .text-slate-500),
+:global([data-theme='light'] .text-slate-600) {
+  color: var(--text-secondary) !important;
+}
+
+:global([data-theme='light'] .text-slate-100),
+:global([data-theme='light'] .text-slate-50),
+:global([data-theme='light'] .text-slate-200) {
+  color: var(--text-primary) !important;
+}
+
+:global([data-theme='light'] .border-slate-800),
+:global([data-theme='light'] .border-slate-700),
+:global([data-theme='light'] .border-slate-700\/50),
+:global([data-theme='light'] .border-slate-600) {
+  border-color: var(--border) !important;
+}
+
+:global([data-theme='light'] .hover\:bg-slate-800:hover) {
+  background-color: var(--surface-hover) !important;
+}
 </style>
