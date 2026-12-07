@@ -49,7 +49,6 @@ pub fn run() {
   tauri::Builder::default()
     .plugin(tauri_plugin_log::Builder::new().build())
     .plugin(tauri_plugin_dialog::init())
-    .plugin(tauri_plugin_fs::init())
     .setup(|app| {
       let data_dir = app_data_dir().expect("Failed to resolve app data directory");
       let db_path = data_dir.join("opifex.db");
