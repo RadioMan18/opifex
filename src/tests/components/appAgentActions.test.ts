@@ -15,22 +15,15 @@ import {
   listConversations,
   listPlanVersions,
   loadMessages,
+  loadTextFile,
   renameAgent,
   savePlanVersion,
-  writeFile,
+  saveTextFile,
 } from '@/services/ipc';
 import type { Agent, AgentListItem, AgentPlan } from '@/types/agent';
 
 vi.mock('@/services/ipc');
 
-const { mockOpenDialog, mockSaveDialog, mockReadFile } = vi.hoisted(() => ({
-  mockOpenDialog: vi.fn(),
-  mockSaveDialog: vi.fn(),
-  mockReadFile: vi.fn(),
-}));
-
-vi.mock('@tauri-apps/plugin-dialog', () => ({ open: mockOpenDialog, save: mockSaveDialog }));
-vi.mock('@tauri-apps/plugin-fs', () => ({ readFile: mockReadFile }));
 
 const mockDuplicateAgent = vi.mocked(duplicateAgent);
 const mockExportAgent = vi.mocked(exportAgent);
@@ -43,7 +36,8 @@ const mockListPlanVersions = vi.mocked(listPlanVersions);
 const mockLoadMessages = vi.mocked(loadMessages);
 const mockRenameAgent = vi.mocked(renameAgent);
 const mockSavePlanVersion = vi.mocked(savePlanVersion);
-const mockWriteFile = vi.mocked(writeFile);
+const mockLoadTextFile = vi.mocked(loadTextFile);
+const mockSaveTextFile = vi.mocked(saveTextFile);
 
 const plan: AgentPlan = {
   goal: 'Triage tickets by urgency',
@@ -76,8 +70,6 @@ const savedVersion = {
   specJson: plan,
   createdAt: '2024-01-02T00:00:00Z',
 };
-
-const jsonBytes = (text: string) => new TextEncoder().encode(text);
 
 let wrapper: VueWrapper | null = null;
 
@@ -124,7 +116,8 @@ describe('App agent actions', () => {
     mockListConversations.mockResolvedValue([]);
     mockLoadMessages.mockResolvedValue([]);
     mockListPlanVersions.mockResolvedValue([]);
-    mockWriteFile.mockResolvedValue(undefined);
+    mockSaveTextFile.mockResolvedValue('C:/tmp/copy.json');
+    mockLoadTextFile.mockResolvedValue(null);
 
     const store = useAgentStore();
     store.state.agents = [agentRow];
@@ -249,7 +242,7 @@ describe('App agent actions', () => {
   describe('export', () => {
     it('writes the document the backend returned to the chosen file', async () => {
       mockExportAgent.mockResolvedValue('{"name":"Support Triage"}');
-      mockSaveDialog.mockResolvedValue('C:/tmp/Support Triage.json');
+      mockSaveTextFile.mockResolvedValue('C:/tmp/Support Triage.json');
       const app = mountApp();
       await switchToOppy(app);
 
@@ -257,27 +250,24 @@ describe('App agent actions', () => {
       await flushPromises();
 
       expect(mockExportAgent).toHaveBeenCalledWith('agent-1');
-      expect(mockSaveDialog).toHaveBeenCalledWith(
-        expect.objectContaining({ defaultPath: 'Support Triage.json' })
-      );
-      expect(mockWriteFile).toHaveBeenCalledWith(
-        'C:/tmp/Support Triage.json',
+      expect(mockSaveTextFile).toHaveBeenCalledWith(
+        'Support Triage.json',
         '{"name":"Support Triage"}'
       );
       expect(errorBanner(app)).toBe('');
     });
 
-    it('writes nothing when the save dialog is cancelled', async () => {
+    it('reports nothing when the user cancels the file dialog', async () => {
       mockExportAgent.mockResolvedValue('{"name":"Support Triage"}');
-      mockSaveDialog.mockResolvedValue(null);
+      mockSaveTextFile.mockResolvedValue(null);
       const app = mountApp();
       await switchToOppy(app);
 
       app.findComponent(AgentLibrary).vm.$emit('export', 'agent-1');
       await flushPromises();
 
-      expect(mockSaveDialog).toHaveBeenCalled();
-      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(mockSaveTextFile).toHaveBeenCalledTimes(1);
+      expect(errorBanner(app)).toBe('');
     });
 
     it('reports a failed export and never offers a file', async () => {
@@ -288,15 +278,13 @@ describe('App agent actions', () => {
       app.findComponent(AgentLibrary).vm.$emit('export', 'agent-1');
       await flushPromises();
 
-      expect(mockSaveDialog).not.toHaveBeenCalled();
-      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(mockSaveTextFile).not.toHaveBeenCalled();
       expect(errorBanner(app)).toContain('Agent not found: agent-1');
     });
 
     it('reports a file that cannot be written', async () => {
       mockExportAgent.mockResolvedValue('{"name":"Support Triage"}');
-      mockSaveDialog.mockResolvedValue('C:/readonly/agent.json');
-      mockWriteFile.mockRejectedValue(new Error('Access is denied'));
+      mockSaveTextFile.mockRejectedValue(new Error('Access is denied'));
       const app = mountApp();
       await switchToOppy(app);
 
@@ -308,9 +296,8 @@ describe('App agent actions', () => {
   });
 
   describe('import', () => {
-    it('imports the single path the dialog answers with, then opens the agent', async () => {
-      mockOpenDialog.mockResolvedValue('C:/tmp/support.json');
-      mockReadFile.mockResolvedValue(jsonBytes('{"name":"Support Triage"}'));
+    it('imports the document the open dialog returns, then opens the agent', async () => {
+      mockLoadTextFile.mockResolvedValue('{"name":"Support Triage"}');
       mockImportAgent.mockResolvedValue(agent);
       const app = mountApp();
       await switchToOppy(app);
@@ -319,14 +306,14 @@ describe('App agent actions', () => {
       await app.find('.modal .btn-primary').trigger('click');
       await flushPromises();
 
-      expect(mockReadFile).toHaveBeenCalledWith('C:/tmp/support.json');
+      expect(mockLoadTextFile).toHaveBeenCalledTimes(1);
       expect(mockImportAgent).toHaveBeenCalledWith('{"name":"Support Triage"}');
       expect(mockGetAgent).toHaveBeenCalledWith('agent-1');
       expect(app.find('.modal').exists()).toBe(false);
     });
 
     it('does nothing when the file dialog is cancelled', async () => {
-      mockOpenDialog.mockResolvedValue(null);
+      mockLoadTextFile.mockResolvedValue(null);
       const app = mountApp();
       await switchToOppy(app);
       await openImportDialog(app);
@@ -334,14 +321,13 @@ describe('App agent actions', () => {
       await app.find('.modal .btn-primary').trigger('click');
       await flushPromises();
 
-      expect(mockReadFile).not.toHaveBeenCalled();
+      expect(mockLoadTextFile).toHaveBeenCalledTimes(1);
       expect(mockImportAgent).not.toHaveBeenCalled();
       expect(app.find('.modal').exists()).toBe(true);
     });
 
     it('reports an unreadable file and keeps the dialog open', async () => {
-      mockOpenDialog.mockResolvedValue('C:/tmp/support.json');
-      mockReadFile.mockRejectedValue(new Error('File not found'));
+      mockLoadTextFile.mockRejectedValue(new Error('File not found'));
       const app = mountApp();
       await switchToOppy(app);
       await openImportDialog(app);
@@ -355,8 +341,7 @@ describe('App agent actions', () => {
     });
 
     it('keeps the dialog open when the document is refused', async () => {
-      mockOpenDialog.mockResolvedValue('C:/tmp/broken.json');
-      mockReadFile.mockResolvedValue(jsonBytes('{"name":'));
+      mockLoadTextFile.mockResolvedValue('{"name":');
       mockImportAgent.mockRejectedValue(new Error('Invalid agent: unexpected end of JSON'));
       const app = mountApp();
       await switchToOppy(app);
@@ -382,18 +367,17 @@ describe('App agent actions', () => {
         specJson: { goal: 'Triage tickets', steps: [{ title: 'Collect' }] },
       });
       mockExportAgent.mockResolvedValue(document);
-      mockSaveDialog.mockResolvedValue('C:/tmp/Support Triage.json');
+      mockSaveTextFile.mockResolvedValue('C:/tmp/Support Triage.json');
       const app = mountApp();
       await switchToOppy(app);
 
       app.findComponent(AgentLibrary).vm.$emit('export', 'agent-1');
       await flushPromises();
 
-      const written = mockWriteFile.mock.calls.at(-1)?.[1];
+      const written = mockSaveTextFile.mock.calls.at(-1)?.[1];
       expect(written).toBe(document);
 
-      mockOpenDialog.mockResolvedValue('C:/tmp/Support Triage.json');
-      mockReadFile.mockResolvedValue(jsonBytes(String(written)));
+      mockLoadTextFile.mockResolvedValue(String(written));
       mockImportAgent.mockResolvedValue({ ...agent, id: 'agent-2' });
       await openImportDialog(app);
       await app.find('.modal .btn-primary').trigger('click');
@@ -414,7 +398,7 @@ describe('App agent actions', () => {
 
     it('saves the version, then writes the copy to the chosen file', async () => {
       mockSavePlanVersion.mockResolvedValue(savedVersion);
-      mockSaveDialog.mockResolvedValue('C:/tmp/Support Triage-plan.json');
+      mockSaveTextFile.mockResolvedValue('C:/tmp/Support Triage-plan.json');
       const app = mountApp();
       await switchToOppy(app);
 
@@ -426,17 +410,17 @@ describe('App agent actions', () => {
         label: null,
         specJson: plan,
       });
-      expect(mockWriteFile).toHaveBeenCalledWith(
-        'C:/tmp/Support Triage-plan.json',
+      expect(mockSaveTextFile).toHaveBeenCalledWith(
+        'Support Triage-plan.json',
         expect.stringContaining('Triage tickets by urgency')
       );
       expect(mockListPlanVersions).toHaveBeenCalledWith('agent-1');
       expect(errorBanner(app)).toBe('');
     });
 
-    it('keeps the saved version when the file dialog is cancelled', async () => {
+    it('keeps the saved version when the user cancels the file dialog', async () => {
       mockSavePlanVersion.mockResolvedValue(savedVersion);
-      mockSaveDialog.mockResolvedValue(null);
+      mockSaveTextFile.mockResolvedValue(null);
       const app = mountApp();
       await switchToOppy(app);
 
@@ -444,14 +428,13 @@ describe('App agent actions', () => {
       await flushPromises();
 
       expect(mockSavePlanVersion).toHaveBeenCalled();
-      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(mockSaveTextFile).toHaveBeenCalledTimes(1);
       expect(mockListPlanVersions).toHaveBeenCalledWith('agent-1');
     });
 
     it('reports a copy that cannot be written next to the saved version', async () => {
       mockSavePlanVersion.mockResolvedValue(savedVersion);
-      mockSaveDialog.mockResolvedValue('C:/readonly/plan.json');
-      mockWriteFile.mockRejectedValue(new Error('Access is denied'));
+      mockSaveTextFile.mockRejectedValue(new Error('Access is denied'));
       const app = mountApp();
       await switchToOppy(app);
 
@@ -475,8 +458,7 @@ describe('App agent actions', () => {
       await flushPromises();
 
       expect(mockSavePlanVersion).toHaveBeenCalled();
-      expect(mockSaveDialog).not.toHaveBeenCalled();
-      expect(mockWriteFile).not.toHaveBeenCalled();
+      expect(mockSaveTextFile).not.toHaveBeenCalled();
       expect(errorBanner(app)).toContain('database is locked');
       expect(mockListPlanVersions).not.toHaveBeenCalled();
     });

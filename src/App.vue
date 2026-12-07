@@ -1,7 +1,5 @@
 <script setup lang="ts">
 import { onMounted, ref, computed, onBeforeUnmount } from 'vue';
-import { save as tauriSaveDialog, open as tauriOpenDialog } from '@tauri-apps/plugin-dialog';
-import { readFile as tauriReadFile } from '@tauri-apps/plugin-fs';
 import { useAgentStore } from '@/stores/agentStore';
 import { useGraphStore } from '@/stores/graphStore';
 import ChatPane from '@/components/ChatPane.vue';
@@ -18,7 +16,7 @@ import KnowledgeSourceEditor from '@/components/inspector/KnowledgeSourceEditor.
 import TriggerEditor from '@/components/inspector/TriggerEditor.vue';
 import ConnectorManager from '@/components/inspector/ConnectorManager.vue';
 import RunControl from '@/components/RunControl.vue';
-import { writeFile as ipcWriteFile, isDesktopShell } from '@/services/ipc';
+import { isDesktopShell, loadTextFile, saveTextFile } from '@/services/ipc';
 import type { AgentPlan, InstalledTemplate, TemplateSource, BlockDefinition } from '@/types/agent';
 
 const store = useAgentStore();
@@ -510,18 +508,11 @@ async function handleInstallMarketplaceTemplate(templateId: string, version: str
 }
 
 async function handleImportAgent() {
-  const selection = await tauriOpenDialog({
-    multiple: false,
-    filters: [{ name: 'JSON', extensions: ['json'] }],
-  });
-
-  // With `multiple: false` the plugin answers with one path, not a list.
-  const filePath = typeof selection === 'string' ? selection : selection?.[0];
-  if (!filePath) return;
-
   try {
-    const content = await tauriReadFile(filePath);
-    const text = new TextDecoder().decode(content);
+    // The dialog belongs to the backend: the webview asks for a file and gets
+    // its text back, never a path it could read anything with.
+    const text = await loadTextFile();
+    if (!text) return; // cancelled
     const agent = await importAgent(text);
     if (agent) {
       showImportDialog.value = false;
@@ -591,21 +582,19 @@ async function handleExportAgent(id?: string) {
 
   let json: string;
   try {
-    // The backend returns the agent document; writing it to a file is ours to do.
+    // The backend returns the agent document; the file is written on its side.
     json = await exportAgent(agentId);
   } catch {
     return; // exportAgent already reported the reason in state.error
   }
 
   const name = state.agents.find((row) => row.id === agentId)?.name || 'agent';
-  const filePath = await tauriSaveDialog({
-    defaultPath: `${name.replace(/[\\/:*?"<>|]+/g, '-')}.json`,
-    filters: [{ name: 'JSON', extensions: ['json'] }],
-  });
-  if (!filePath) return;
+  const defaultName = `${name.replace(/[\\/:*?"<>|]+/g, '-')}.json`;
 
   try {
-    await ipcWriteFile(filePath, json);
+    // The backend owns the save dialog and writes only the file it picked; a
+    // cancelled dialog answers null, which is not an error.
+    await saveTextFile(defaultName, json);
   } catch (err: any) {
     state.error = err?.message || String(err);
   }
@@ -636,17 +625,11 @@ async function handleSaveVersion() {
   };
   const json = JSON.stringify(planExport, null, 2);
   const defaultName = `${currentAgent.value.name || 'agent'}-plan.json`;
-  const filePath = await tauriSaveDialog({
-    defaultPath: defaultName,
-    filters: [{ name: 'JSON', extensions: ['json'] }],
-  });
-  if (filePath) {
-    try {
-      await ipcWriteFile(filePath, json);
-    } catch (err: any) {
-      const reason = err?.message || String(err);
-      state.error = `Version "${planExport.label}" was saved, but the file copy failed: ${reason}`;
-    }
+  try {
+    await saveTextFile(defaultName, json);
+  } catch (err: any) {
+    const reason = err?.message || String(err);
+    state.error = `Version "${planExport.label}" was saved, but the file copy failed: ${reason}`;
   }
 
   await loadPlanVersions(currentAgent.value.id);

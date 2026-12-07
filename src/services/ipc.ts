@@ -273,8 +273,12 @@ export async function restorePlanVersion(versionId: string): Promise<AgentPlan> 
   return invoke('restore_plan_version', { versionId });
 }
 
-export async function writeFile(path: string, content: string): Promise<void> {
-  return invoke('write_file', { path, content });
+export async function saveTextFile(defaultName: string, contents: string): Promise<string | null> {
+  return invoke('save_text_file', { defaultName, contents });
+}
+
+export async function loadTextFile(): Promise<string | null> {
+  return invoke('load_text_file');
 }
 
 export async function addTemplateSource(input: { name: string; url: string }): Promise<TemplateSource> {

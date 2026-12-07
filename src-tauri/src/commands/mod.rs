@@ -51,7 +51,7 @@ pub use template::{
 };
 #[allow(dead_code, unused_imports)]
 pub use template::{AddTemplateSourceInput, InstallTemplateInput, InstallTemplateResult};
-pub use files::{write_file, read_file};
+pub use files::{save_text_file, load_text_file};
 #[allow(dead_code, unused_imports)]
 pub use agent::{Agent, AgentListItem, CreateAgentInput, UpdateAgentInput};
 #[allow(dead_code, unused_imports)]
